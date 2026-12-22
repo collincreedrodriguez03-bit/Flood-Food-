@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.game.render.SpaceMapCanvas
+import com.example.game.sim.FloodStage
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
 import com.example.game.sim.LocationOwner
@@ -161,6 +162,8 @@ fun SpaceOverlayHud(
                     InfestationThirdsMeter(
                         percent = space.globalInfestationPercent,
                         third = space.infestationThird,
+                        stage = space.effectiveFloodStage,
+                        floodDiscovered = space.floodDiscovered,
                         onClick = onOpenInfestationHelp,
                         modifier = Modifier.widthIn(min = 210.dp, max = 265.dp),
                     )
@@ -300,17 +303,28 @@ fun SpaceOverlayHud(
                                 )
                             }
                             val isCurrent = selected.id == space.activeLocationId
+                            val fleetAtSelected = selected.hasFleetPresent
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Button(
                                     onClick = { onTravelOrLand(selected.id) },
                                     enabled = isCurrent || space.canControlSpace,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isCurrent) UnscOliveBright else PassiveBlue,
+                                        containerColor = when {
+                                            isCurrent -> UnscOliveBright
+                                            fleetAtSelected -> PassiveBlue
+                                            else -> AlertAmber
+                                        },
                                         contentColor = VoidSlate,
                                     ),
                                     modifier = Modifier.weight(1f).height(48.dp).testTag("space_land_button"),
                                 ) {
-                                    Text(if (isCurrent) "LAND (2s)" else "TRAVEL (2s)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                    val label = when {
+                                        isCurrent -> "LAND (2s)"
+                                        fleetAtSelected -> "TRAVEL (2s)"
+                                        space.canControlSpace -> "SEND FLEET"
+                                        else -> "NO FLEET"
+                                    }
+                                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
                                 }
                                 OutlinedButton(
                                     onClick = onStartSetRally,
@@ -349,12 +363,21 @@ fun SpaceOverlayHud(
                                 }
                             }
                             if (space.canControlSpace) {
+                                val actualCargo = selected.actualCargoSummary
+                                if (actualCargo != null) {
+                                    Text(
+                                        text = "Cargo: $actualCargo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                    )
+                                }
                                 OutlinedButton(
                                     onClick = onRollCargo,
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_cargo_button"),
                                 ) {
                                     Text(
-                                        text = space.fleetCargoPreview?.let { "CARGO: $it" } ?: "ROLL CARGO [PH]",
+                                        text = actualCargo?.let { "CARGO: $it" } ?: "CARGO: NONE AT WORLD",
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                     )
@@ -377,8 +400,15 @@ fun InfestationThirdsMeter(
     percent: Int,
     third: InfestationThird,
     modifier: Modifier = Modifier,
+    stage: FloodStage? = null,
+    floodDiscovered: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
+    val stageLabel = when {
+        !floodDiscovered -> "SCOUTING"
+        stage != null -> stage.label.uppercase()
+        else -> third.label.uppercase()
+    }
     val infTransition = rememberInfiniteTransition(label = "inf_third_pulse")
     val pulseAlpha by infTransition.animateFloat(
         initialValue = 0.55f,
@@ -395,10 +425,14 @@ fun InfestationThirdsMeter(
         ),
         label = "inf_third_alpha",
     )
-    val accent = when (third) {
-        InfestationThird.FERAL -> UnscOliveBright
-        InfestationThird.HIVE_PODS -> AlertAmber
-        InfestationThird.FLOOD_WORLD -> AlertRed
+    val accent = when {
+        !floodDiscovered -> UnscOliveBright
+        stage == FloodStage.FERAL -> UnscOliveBright
+        stage == FloodStage.HIVE -> AlertAmber
+        stage != null -> AlertRed
+        third == InfestationThird.FERAL -> UnscOliveBright
+        third == InfestationThird.HIVE_PODS -> AlertAmber
+        else -> AlertRed
     }
     val clickMod = if (onClick != null) {
         Modifier
@@ -413,14 +447,14 @@ fun InfestationThirdsMeter(
             .then(clickMod)
             .border(1.5.dp, accent.copy(alpha = pulseAlpha), MaterialTheme.shapes.extraSmall)
             .semantics(mergeDescendants = true) {
-                stateDescription = "Global infestation $percent percent, stage ${third.label}, range ${third.rangeLabel}"
+                stateDescription = "Global infestation $percent percent, stage $stageLabel, third ${third.rangeLabel}"
             }
             .testTag("global_infestation_thirds_meter"),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "GLOBAL $percent% · ▸${third.label.uppercase()}",
+                    text = "GLOBAL $percent% · ▸$stageLabel",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = accent,
                     maxLines = 1,

@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.14"
+    const val BUILD_VERSION = "Build 1.0.15"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -163,12 +163,13 @@ object PlaceholderTuning {
 
     // Bug 41 autonomous world & detection radii [PH]
     const val POD_LAUNCH_MASS_THRESHOLD = 75 // [PH] Mass earned via consumption/attack (Hive+ only) to launch a Space pod/spore
-    const val FLOOD_HUNT_RANGE = 400f // [PH] Autonomous Ring scout host-seeking range (no idle timer!)
+    const val FLOOD_HUNT_RANGE = 340f // [PH] Autonomous Ring scout host-seeking range (prevents chain-aggro snowballs!)
     const val CIVILIAN_FLEE_RANGE = 220f // [PH] Distance at which passive civilians flee Flood
     const val MILITIA_DETECT_RANGE = 260f // [PH] Distance at which passive city military reacts & calls help
     const val MILITIA_HELP_COOLDOWN_SEC = 18f // [PH] Cooldown between city distress alerts
     const val RELAY_DETECT_RANGE = 320f // [PH] Orbital defense / player world Space detection radius
     const val FLEET_VISION_RANGE = 290f // [PH] UNSC Space fleet vision radius for discovering Ring/pods
+    const val FLEET_ARRIVAL_RADIUS = 140f // [PH] Required physical proximity for Travel/Land at a destination
 
     // PLACEHOLDER starting economy & deliberately SLOW setup pacing (force staffing/expansion choices!)
     const val INITIAL_SUPPLY = 120f
@@ -197,6 +198,11 @@ sealed class OrbitalOrderResult {
     data class Fired(val tx: Float, val ty: Float, val hits: Int) : OrbitalOrderResult()
     data class Invalid(val reason: String) : OrbitalOrderResult()
 }
+
+data class StaffActionResult(
+    val changed: Int,
+    val reason: String,
+)
 
 data class CargoItemInfo(
     val id: Int,
@@ -448,9 +454,13 @@ data class SimSnapshot(
     val floodDiscovered: Boolean = false,
     val ringFloodMass: Int = 0,
     val ringFloodStage: FloodStage = FloodStage.FERAL,
-    // Bug 41 Build 1.0.14: consumed-host stage gate telemetry [PH]
+    // Bug 41 Build 1.0.14/1.0.15: consumed-host stage gate & single-source-of-truth threat stage [PH]
     val consumedHostCount: Int = 0,
     val ringConsumedHosts: Int = 0,
+    val effectiveFloodStage: FloodStage = FloodStage.FERAL,
+    // Bug 10 Build 1.0.15: explicit idle vs assigned civilian counts
+    val unscIdleCivilians: Int = 0,
+    val unscAssignedCivilians: Int = 0,
     // Bug 44: Transport cargo panel & orbital radius telemetry
     val selectedTransport: SelectedTransportInfo? = null,
     val hasPlanetTransport: Boolean = false,

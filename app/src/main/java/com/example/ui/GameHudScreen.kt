@@ -89,6 +89,7 @@ import com.example.game.render.BattlefieldCanvas
 import com.example.game.render.TacticalMinimap
 import com.example.game.sim.BuildingType
 import com.example.game.sim.Faction
+import com.example.game.sim.FloodStage
 import com.example.game.sim.GamePhase
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
@@ -122,6 +123,8 @@ fun GameHudScreen(
     onCancelQueueItem: (Int, Int) -> Unit,
     onStartSetRally: (Int) -> Unit,
     onAutoStaff: () -> Unit,
+    onStaffPlus: (Int) -> Unit = {},
+    onStaffMinus: (Int) -> Unit = {},
     onToggleWrapGrid: () -> Unit,
     onToggleEventLog: () -> Unit,
     onToggleObjectiveCard: () -> Unit = {},
@@ -177,10 +180,11 @@ fun GameHudScreen(
     val inSpace = state.viewLayer == ViewLayer.SPACE
     val activeMode = if (inSpace) state.spaceMode else state.mode
     val hasUnitOrShipSelection = if (inSpace) snap.spaceState.selectedSpaceCount > 0 else snap.selectedMovableCount > 0
-    val infColor = when (snap.infestationThird) {
-        InfestationThird.FERAL -> UnscOliveBright
-        InfestationThird.HIVE_PODS -> AlertAmber
-        InfestationThird.FLOOD_WORLD -> AlertRed
+    val infColor = when {
+        !snap.floodDiscovered -> UnscOliveBright
+        snap.effectiveFloodStage == FloodStage.FERAL -> UnscOliveBright
+        snap.effectiveFloodStage == FloodStage.HIVE -> AlertAmber
+        else -> AlertRed
     }
     var showInfestationHelp by remember { mutableStateOf(false) }
 
@@ -284,14 +288,19 @@ fun GameHudScreen(
                             if (snap.powerUsed <= snap.powerProduced) PassiveBlue else AlertRed,
                             a11yLabel = "Power used ${snap.powerUsed} of ${snap.powerProduced}",
                         )
-                        LogisticsPill("CIV", "${snap.unscCivilians}/${snap.civilianCap}", UnscOliveBright, a11yLabel = "Civilians ${snap.unscCivilians} of ${snap.civilianCap}")
+                        LogisticsPill(
+                            "CIV",
+                            "${snap.unscIdleCivilians}i/${snap.unscAssignedCivilians}w",
+                            UnscOliveBright,
+                            a11yLabel = "Civilians ${snap.unscCivilians} of ${snap.civilianCap}, ${snap.unscIdleCivilians} idle, ${snap.unscAssignedCivilians} assigned",
+                        )
                         LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}")
                         LogisticsPill(
                             "GLB",
                             "${snap.globalInfestationPercent}%",
                             infColor,
                             onClick = { showInfestationHelp = true },
-                            a11yLabel = "Global infestation ${snap.globalInfestationPercent} percent, stage ${snap.infestationThird.label}. Tap to explain.",
+                            a11yLabel = "Global infestation ${snap.globalInfestationPercent} percent, stage ${if (snap.floodDiscovered) snap.effectiveFloodStage.label else "Scouting"}. Tap to explain.",
                             testTag = "hud_global_inf_pill",
                         )
                         LogisticsPill(
@@ -466,7 +475,7 @@ fun GameHudScreen(
                         label = {
                             Text(
                                 text = if (snap.floodDiscovered) {
-                                    "${snap.activeSectorName} · ${snap.floodStage.label}"
+                                    "${snap.activeSectorName} · ${snap.effectiveFloodStage.label}"
                                 } else {
                                     "${snap.activeSectorName} · Scout"
                                 },
@@ -551,6 +560,8 @@ fun GameHudScreen(
                             InfestationThirdsMeter(
                                 percent = snap.globalInfestationPercent,
                                 third = snap.infestationThird,
+                                stage = snap.effectiveFloodStage,
+                                floodDiscovered = snap.floodDiscovered,
                                 onClick = { showInfestationHelp = true },
                                 modifier = Modifier.widthIn(min = 188.dp, max = 235.dp),
                             )
@@ -697,6 +708,10 @@ fun GameHudScreen(
                         onCancelQueueItem = onCancelQueueItem,
                         onSetRallyClick = onStartSetRally,
                         onAutoStaff = onAutoStaff,
+                        idleCivs = snap.unscIdleCivilians,
+                        assignedCivs = snap.unscAssignedCivilians,
+                        onStaffPlus = onStaffPlus,
+                        onStaffMinus = onStaffMinus,
                         modifier = Modifier.displayCutoutPadding().padding(start = 8.dp),
                     )
                 }
@@ -825,7 +840,7 @@ fun GameHudScreen(
                                 testTag = "cmd_orbital_support",
                             )
                             DockActionChip(label = "Army (${snap.unscArmyCount})", icon = Icons.Filled.Shield, selected = false, onClick = onSelectArmy, testTag = "cmd_select_army")
-                            DockActionChip(label = "Civs (${snap.unscCivilians})", icon = Icons.Filled.Groups, selected = false, onClick = onSelectCivs, testTag = "cmd_select_civs")
+                            DockActionChip(label = "Civs (${snap.unscIdleCivilians}i/${snap.unscCivilians})", icon = Icons.Filled.Groups, selected = false, onClick = onSelectCivs, testTag = "cmd_select_civs")
                             DockActionChip(label = "Staff", icon = Icons.Filled.Bolt, selected = false, onClick = onAutoStaff, testTag = "cmd_auto_staff")
                         } else {
                             DockActionChip(label = "Fleet (${snap.spaceState.playerSpaceVehicles})", icon = Icons.Filled.RocketLaunch, selected = false, onClick = onSelectSpaceFleet, testTag = "cmd_select_fleet")
@@ -1019,7 +1034,7 @@ fun GameHudScreen(
                         ) {
                             EndStatRow("Global Flood Bodies", "${snap.totalGlobalFloodBodies}", if (snap.totalGlobalFloodBodies == 0) UnscOliveBright else FloodToxic)
                             EndStatRow("Global Flood Nests", "${snap.totalGlobalFloodNests}", if (snap.totalGlobalFloodNests == 0) UnscOliveBright else FloodToxic)
-                            EndStatRow("Flood Stage", snap.floodStage.label, AlertAmber)
+                            EndStatRow("Flood Stage", snap.effectiveFloodStage.label, AlertAmber)
                             EndStatRow("Waves (Event Only)", "${snap.wavesLaunched}", AlertAmber)
                             EndStatRow("Infested Conversions", "${snap.infestedEntities}", FloodToxic)
                         }
@@ -1129,10 +1144,19 @@ private fun InfestationHelpDialog(
                     val selColor = if (selectedWorld.floodDiscovered && selectedWorld.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurfaceVariant
                     EndStatRow("Selected World (${selectedWorld.name})", selValue, selColor)
                 }
-                EndStatRow("Flood Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
-                EndStatRow("Stage Third (from Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
+                EndStatRow(
+                    "Active Threat Stage",
+                    if (snapshot.floodDiscovered) snapshot.effectiveFloodStage.label else "Scouting (none detected)",
+                    if (snapshot.floodDiscovered) AlertAmber else UnscOliveBright,
+                )
+                if (snapshot.floodDiscovered) {
+                    EndStatRow("Flood Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
+                } else {
+                    EndStatRow("Flood Mass (next wave)", "No local threat detected", MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                EndStatRow("Stage Third (Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
                 Text(
-                    text = "• Global % averages all 4 worlds.\n• Local % counts converted passive assets in the active sector only.\n• Flood Mass grows ONLY from consumption & successful attacks — never from time.",
+                    text = "• Global % averages all 4 worlds.\n• Local % counts converted assets in the active sector only.\n• Flood Mass grows ONLY from consumption & successful attacks — never from time.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

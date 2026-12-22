@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.14).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.15).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -271,26 +271,26 @@ class GameSimulation(
         )
         runInSectorState(ringState, suppressLogs = true, background = true) {
             // Ring passive outpost hosts (12 assets total [PH]):
-            // Forward scavenger edge slowly reachable by feral scouts (~350-445u from SW patrol arc)
-            val fwdWorker = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2325f, 795f)
+            // Forward scavenger pocket NE of Nest so fleeing workers move away from the main outpost (no snowball!)
+            val fwdWorker = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2860f, 540f)
             fwdWorker.orderType = OrderType.HOLD
-            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 2260f, 860f)
+            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 2825f, 605f)
 
-            // Main Ring outpost safely separated (~720-860u SW) so Flood CANNOT consume Ring in 60s!
-            spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 1940f, 1080f)
-            spawnPassiveBuilding(UnitSpriteId.BLDG_DEPOT, Faction.PASSIVE, 1860f, 1180f)
-            spawnPassiveBuilding(UnitSpriteId.BLDG_CLINIC, Faction.PASSIVE, 2040f, 1170f)
-            spawnPassiveBuilding(UnitSpriteId.BLDG_POWER_PLANT, Faction.PASSIVE, 1930f, 1260f)
-            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 1980f, 1140f)
-            spawnVehicle(UnitSpriteId.CIV_COLONY_HAULER, Faction.PASSIVE, 1890f, 1090f)
-            listOf(1960f to 1090f, 2010f to 1130f).forEachIndexed { idx, (cx, cy) ->
+            // Main Ring outpost safely separated (~740u SW from forward edge) so Flood CANNOT chain-aggro snowball!
+            spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 1740f, 1340f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_DEPOT, Faction.PASSIVE, 1660f, 1440f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_CLINIC, Faction.PASSIVE, 1840f, 1430f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_POWER_PLANT, Faction.PASSIVE, 1730f, 1520f)
+            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 1780f, 1400f)
+            spawnVehicle(UnitSpriteId.CIV_COLONY_HAULER, Faction.PASSIVE, 1690f, 1350f)
+            listOf(1760f to 1350f, 1810f to 1390f).forEachIndexed { idx, (cx, cy) ->
                 val rc = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, cx, cy)
                 rc.orderType = OrderType.WORK
                 rc.patrolWaypointIndex = idx
             }
             listOf(
-                (2040f to 1060f) to (2110f to 1120f),
-                (2000f to 1160f) to (1920f to 1210f),
+                (1840f to 1320f) to (1910f to 1380f),
+                (1800f to 1420f) to (1720f to 1470f),
             ).forEach { (a, b) ->
                 val rGuard = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.PASSIVE, a.first, a.second)
                 rGuard.orderType = OrderType.PATROL
@@ -682,50 +682,162 @@ class GameSimulation(
         logEvent("RALLY", "${bldg.displayName} rally point set")
     }
 
-    // ---------- Staffing & Logistics ----------
+    // ---------- Staffing & Logistics (Bug 10) ----------
 
-    fun assignWorkerToBuilding(worker: SimEntity, building: SimEntity) {
+    fun maxStaffFor(building: SimEntity): Int =
+        building.buildingType?.maxStaff ?: if (building.kind == EntityKind.PASSIVE_BUILDING) 1 else 0
+
+    fun assignWorkerToBuilding(worker: SimEntity, building: SimEntity): Boolean {
+        val max = maxStaffFor(building)
+        if (max <= 0) return false
+        val current = computeStaffCounts()[building.id] ?: 0
+        if (worker.assignedBuildingId != building.id && current >= max) return false
         worker.assignedBuildingId = building.id
         worker.orderType = OrderType.STAFF
         worker.targetEntityId = building.id
+        worker.escortTargetId = null
         worker.targetX = building.x
         worker.targetY = building.y
+        return true
     }
 
-    fun autoAssignIdleStaff(): Int {
+    fun staffSelectedOrIdleWithResult(): StaffActionResult {
         val staffCounts = computeStaffCounts().toMutableMap()
         val priorityBuildings = entities
-            .filter { it.alive && it.faction == Faction.UNSC &&
-                (it.buildingType?.maxStaff ?: 0) > 0 }
+            .filter { it.isAnyPlayerBuilding && maxStaffFor(it) > 0 }
             .sortedBy {
                 when (it.buildingType) {
-                    BuildingType.REACTOR -> 0
-                    BuildingType.MINE -> 1
+                    BuildingType.MINE -> 0
+                    BuildingType.REACTOR -> 1
                     BuildingType.BARRACKS, BuildingType.VEHICLE_FACTORY, BuildingType.AIRPAD -> 2
-                    else -> 3
+                    BuildingType.HQ -> 3
+                    else -> 4
                 }
             }
+        val selectedCivs = entities.filter {
+            it.selected && it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN
+        }
+        val totalCivs = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
+        if (totalCivs == 0) {
+            return StaffActionResult(0, "NO CIVILIANS — TRAIN AT HQ")
+        }
+        val hasOpenSlot = priorityBuildings.any { (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
+        if (!hasOpenSlot) {
+            return StaffActionResult(0, "ALL STAFF SLOTS FULL")
+        }
+
+        // Bug 10: If civilians are selected, assign SELECTED civilians first (even if reassigning from another building!)
+        val candidates = if (selectedCivs.isNotEmpty()) {
+            selectedCivs
+        } else {
+            entities.filter {
+                it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN &&
+                    (it.assignedBuildingId == null || entities.none { b -> b.id == it.assignedBuildingId && b.isAnyPlayerBuilding })
+            }
+        }
+        if (candidates.isEmpty()) {
+            return StaffActionResult(0, "NO IDLE CIVS — SELECT A CIV OR USE BUILDING STAFF +")
+        }
+
         var assigned = 0
-        val availableCivs = entities.filter {
-            it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN &&
-                (it.assignedBuildingId == null || entities.none { b -> b.id == it.assignedBuildingId && b.alive })
+        for (civ in candidates) {
+            val prevId = civ.assignedBuildingId
+            val target = priorityBuildings
+                .filter { it.id != prevId && (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
+                .minByOrNull { b ->
+                    val tier = when (b.buildingType) {
+                        BuildingType.MINE -> 0
+                        BuildingType.REACTOR -> 1
+                        BuildingType.BARRACKS, BuildingType.VEHICLE_FACTORY, BuildingType.AIRPAD -> 2
+                        else -> 3
+                    }
+                    tier * 10000f + ArenaMath.distance(civ.x, civ.y, b.x, b.y)
+                } ?: continue
+            if (prevId != null) {
+                staffCounts[prevId] = ((staffCounts[prevId] ?: 1) - 1).coerceAtLeast(0)
+            }
+            if (assignWorkerToBuilding(civ, target)) {
+                staffCounts[target.id] = (staffCounts[target.id] ?: 0) + 1
+                assigned++
+            }
         }
-        for (civ in availableCivs) {
-            val target = priorityBuildings.firstOrNull { (staffCounts[it.id] ?: 0) < (it.buildingType?.maxStaff ?: 0) }
-                ?: break
-            assignWorkerToBuilding(civ, target)
-            staffCounts[target.id] = (staffCounts[target.id] ?: 0) + 1
-            assigned++
+        return if (assigned > 0) {
+            val msg = "STAFFED $assigned CIVILIAN(S)"
+            logEvent("STAFF", msg)
+            StaffActionResult(assigned, msg)
+        } else {
+            StaffActionResult(0, "SELECTED CIVS ALREADY ASSIGNED — TAP A BUILDING")
         }
-        if (assigned > 0) logEvent("STAFF", "Assigned $assigned civilian(s) to base buildings")
-        return assigned
+    }
+
+    fun autoAssignIdleStaff(): Int = staffSelectedOrIdleWithResult().changed
+
+    /** Bug 10: Building Staff + — assigns nearest idle civilian, or reassigns from another building if none idle. */
+    fun staffBuildingPlus(buildingId: Int): StaffActionResult {
+        val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
+            ?: return StaffActionResult(0, "BUILDING NOT FOUND")
+        val max = maxStaffFor(bldg)
+        if (max <= 0) return StaffActionResult(0, "${bldg.displayName.uppercase()} NEEDS NO STAFF")
+        val counts = computeStaffCounts()
+        val current = counts[bldg.id] ?: 0
+        if (current >= max) return StaffActionResult(0, "${bldg.displayName.uppercase()} FULL ($current/$max)")
+
+        val allCivs = entities.filter { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
+        if (allCivs.isEmpty()) return StaffActionResult(0, "NO CIVILIANS — TRAIN AT HQ")
+
+        val idle = allCivs.filter { c ->
+            c.assignedBuildingId == null || entities.none { b -> b.id == c.assignedBuildingId && b.isAnyPlayerBuilding }
+        }.minByOrNull { ArenaMath.distance(it.x, it.y, bldg.x, bldg.y) }
+
+        val chosen = idle ?: allCivs
+            .filter { it.assignedBuildingId != bldg.id }
+            .minByOrNull { c ->
+                val fromType = entities.firstOrNull { it.id == c.assignedBuildingId }?.buildingType
+                val penalty = when (fromType) {
+                    BuildingType.MINE -> 8000f
+                    BuildingType.REACTOR -> 6000f
+                    else -> 0f
+                }
+                penalty + ArenaMath.distance(c.x, c.y, bldg.x, bldg.y)
+            }
+            ?: return StaffActionResult(0, "NO OTHER CIVILIANS TO ASSIGN")
+
+        val reassigned = idle == null
+        assignWorkerToBuilding(chosen, bldg)
+        val after = (counts[bldg.id] ?: 0) + 1
+        val verb = if (reassigned) "REASSIGNED" else "ASSIGNED"
+        val msg = "$verb ${chosen.displayName.uppercase()} -> ${bldg.displayName.uppercase()} ($after/$max)"
+        logEvent("STAFF", msg)
+        return StaffActionResult(1, msg)
+    }
+
+    /** Bug 10: Building Staff - — unassigns one worker from the building back to IDLE. */
+    fun staffBuildingMinus(buildingId: Int): StaffActionResult {
+        val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
+            ?: return StaffActionResult(0, "BUILDING NOT FOUND")
+        val max = maxStaffFor(bldg)
+        val worker = entities.firstOrNull {
+            it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN && it.assignedBuildingId == bldg.id
+        } ?: return StaffActionResult(0, "${bldg.displayName.uppercase()} HAS 0 STAFF")
+
+        worker.assignedBuildingId = null
+        worker.orderType = OrderType.IDLE
+        worker.targetEntityId = null
+        worker.targetX = ArenaMath.clampAxis(bldg.x, worldWidth, worker.radius + 12f)
+        worker.targetY = ArenaMath.clampAxis(bldg.y + bldg.radius + 24f, worldHeight, worker.radius + 12f)
+        val after = ((computeStaffCounts()[bldg.id]) ?: 0)
+        val msg = "UNASSIGNED ${worker.displayName.uppercase()} FROM ${bldg.displayName.uppercase()} ($after/$max)"
+        logEvent("STAFF", msg)
+        return StaffActionResult(-1, msg)
     }
 
     fun computeStaffCounts(): Map<Int, Int> {
+        val aliveBuildings = entities.filter { it.isAnyPlayerBuilding }.map { it.id }.toHashSet()
         val counts = HashMap<Int, Int>()
         for (e in entities) {
             if (!e.alive || e.faction != Faction.UNSC || e.kind != EntityKind.CIVILIAN) continue
             val bid = e.assignedBuildingId ?: continue
+            if (bid !in aliveBuildings) continue
             counts[bid] = (counts[bid] ?: 0) + 1
         }
         return counts
@@ -852,7 +964,8 @@ class GameSimulation(
             val sx = nest.x + cos(a).toFloat() * (nest.radius + 22f)
             val sy = nest.y + sin(a).toFloat() * (nest.radius + 22f)
             val unit = spawnFloodUnit(kind, sx, sy)
-            val target = findNearestTargetForFlood(unit, maxRange = worldWidth)
+            val waveSeekRange = if (floodStage == FloodStage.FERAL) PlaceholderTuning.FLOOD_HUNT_RANGE else worldWidth
+            val target = findNearestTargetForFlood(unit, maxRange = waveSeekRange)
             if (target != null) {
                 unit.orderType = OrderType.ATTACK
                 unit.targetEntityId = target.id
@@ -1279,9 +1392,66 @@ class GameSimulation(
         selectedLocationId = locationId
     }
 
-    fun travelToLocation(locationId: String): Boolean {
+    fun isFleetPresentAt(locationId: String): Boolean {
+        val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
+        return spaceActors.any { a ->
+            a.alive && a.faction == Faction.UNSC && a.isPersistentShip &&
+                (a.kind == SpaceActorKind.UNSC_ESCORT || a.kind == SpaceActorKind.UNSC_TRANSPORT) &&
+                WrapMath.distance(a.x, a.y, dest.x, dest.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
+        }
+    }
+
+    /** Bug 27: Order escort/transport fleet to physically fly to destination in Space (no teleport). */
+    fun orderFleetToLocation(locationId: String): Boolean {
+        val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
+        val ships = spaceActors.filter {
+            it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
+                (it.kind == SpaceActorKind.UNSC_ESCORT || it.kind == SpaceActorKind.UNSC_TRANSPORT)
+        }
+        if (ships.isEmpty()) return false
+        ships.forEach { s ->
+            s.orderType = SpaceOrderType.DOCK
+            s.targetLocationId = dest.id
+            s.targetActorId = null
+            s.escortTargetId = null
+            s.targetX = dest.x
+            s.targetY = dest.y
+        }
+        selectedLocationId = dest.id
+        spaceBursts.add(SpaceBurstEffect(dest.x, dest.y, 44f, 0xFF5FA8D3L, 0.45f, 0.45f))
+        addSpaceAlert(dest.id, "Fleet en route to ${dest.name} — wait for arrival to land", isFlood = false)
+        return true
+    }
+
+    /** Bug 27: Honest cargo summary from actual UNSC transport ship(s) at or nearest to destination. */
+    fun actualFleetCargoSummaryAt(locationId: String): String {
+        val dest = strategicLocations.firstOrNull { it.id == locationId }
+        val transports = spaceActors.filter {
+            it.alive && it.faction == Faction.UNSC && it.isPersistentShip && it.kind == SpaceActorKind.UNSC_TRANSPORT
+        }
+        val localTransport = if (dest != null) {
+            transports.firstOrNull {
+                WrapMath.distance(it.x, it.y, dest.x, dest.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
+            }
+        } else null
+        val chosen = localTransport ?: transports.firstOrNull()
+        if (chosen == null) return "Escort only (no transport cargo)"
+        val embarked = chosen.cargoUnits
+        if (embarked.isNotEmpty()) {
+            val names = embarked.groupBy { it.displayName }.entries.joinToString(", ") { (k, v) ->
+                if (v.size > 1) "${v.size}× $k" else k
+            }
+            return "Embarked (${embarked.size}): $names"
+        }
+        return chosen.cargoSummary ?: fleetCargoPreview ?: "Empty bay"
+    }
+
+    fun travelToLocation(locationId: String, requireFleetAtDest: Boolean = false): Boolean {
         val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
         if (dest.id == activeLocationId) return true
+        if (requireFleetAtDest && !isFleetPresentAt(locationId)) {
+            return false
+        }
         saveCurrentSectorState()
         activeLocationId = dest.id
         selectedLocationId = dest.id
@@ -1857,9 +2027,20 @@ class GameSimulation(
                     markerColor = 0xFF5FA8D3L
                 }
                 tappedEntity != null && tappedEntity.isAnyPlayerBuilding && unit.kind == EntityKind.CIVILIAN -> {
-                    assignWorkerToBuilding(unit, tappedEntity)
-                    feedbackLabel = "ORDER: STAFF ${tappedEntity.displayName.uppercase()}"
-                    markerColor = 0xFFF2B63DL
+                    val maxSlots = maxStaffFor(tappedEntity)
+                    val curSlots = computeStaffCounts()[tappedEntity.id] ?: 0
+                    if (maxSlots <= 0) {
+                        feedbackLabel = "${tappedEntity.displayName.uppercase()} NEEDS NO STAFF"
+                        markerColor = 0xFFE05246L
+                    } else if (unit.assignedBuildingId != tappedEntity.id && curSlots >= maxSlots) {
+                        feedbackLabel = "${tappedEntity.displayName.uppercase()} FULL ($curSlots/$maxSlots)"
+                        markerColor = 0xFFF2B63DL
+                    } else {
+                        assignWorkerToBuilding(unit, tappedEntity)
+                        val newSlots = computeStaffCounts()[tappedEntity.id] ?: 0
+                        feedbackLabel = "ORDER: STAFF ${tappedEntity.displayName.uppercase()} ($newSlots/$maxSlots)"
+                        markerColor = 0xFFF2B63DL
+                    }
                 }
                 else -> {
                     val col = (idx % 4) - 1.5f
@@ -2546,10 +2727,14 @@ class GameSimulation(
 
         when (e.orderType) {
             OrderType.WORK -> {
-                val stops = entities.filter {
+                val allStops = entities.filter {
                     it.alive && it.faction == Faction.PASSIVE &&
                         (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE)
                 }
+                val localStops = allStops.filter {
+                    ArenaMath.distance(it.x, it.y, e.patrolAnchorX, e.patrolAnchorY) <= 360f
+                }
+                val stops = localStops.ifEmpty { allStops }
                 if (stops.isNotEmpty()) {
                     val dest = stops[e.patrolWaypointIndex % stops.size]
                     if (moveTowards(e, dest.x, dest.y, PlaceholderTuning.SPEED_CIVILIAN * 0.42f, dt) ||
@@ -2713,7 +2898,10 @@ class GameSimulation(
             PlaceholderTuning.FLOOD_AGGRO_RANGE
         }
         val target = nearWall
-            ?: findTargetEntity(e.targetEntityId)?.takeIf { it.faction != Faction.FLOOD }
+            ?: findTargetEntity(e.targetEntityId)?.takeIf {
+                it.faction != Faction.FLOOD &&
+                    (floodStage != FloodStage.FERAL || ArenaMath.distance(e.x, e.y, it.x, it.y) <= seekRange * 1.35f)
+            }
             ?: findNearestTargetForFlood(e, seekRange)
         if (target == null) {
             // Local Nest-perimeter patrol ONLY (zero idle spread, zero Mass gain, zero timer waves!)
@@ -3112,18 +3300,30 @@ class GameSimulation(
             else -> "Rebuild path active"
         }
 
+        val unscCivsList = entities.filter { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
+        val aliveBuildingIds = entities.filter { it.isAnyPlayerBuilding }.map { it.id }.toHashSet()
+        val unscAssignedCivs = unscCivsList.count { it.assignedBuildingId != null && it.assignedBuildingId in aliveBuildingIds }
+        val unscIdleCivs = (unscCivsList.size - unscAssignedCivs).coerceAtLeast(0)
+
         val ringLoc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING }
         val ringState = sectorStates[SpaceCatalog.ID_RING]
         val anyFloodDiscovered = strategicLocations.any { it.floodDiscovered && (it.floodBodies > 0 || it.floodNests > 0) } ||
             entities.any { it.isFloodBody || it.isFloodNest }
 
+        val effectiveStage = when {
+            !anyFloodDiscovered -> FloodStage.FERAL
+            activeLocationId == SpaceCatalog.ID_RING -> floodStage
+            ringLoc?.floodDiscovered == true -> maxOf(floodStage, ringState?.floodStage ?: FloodStage.FERAL, compareBy { it.ordinal })
+            else -> floodStage
+        }
+
         val objectiveAlert = when {
             !anyFloodDiscovered -> "Build base, protect civilians, scout space."
             cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging Flood!"
             spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Flood pod!"
-            infested > 0 -> "Defend city — Flood spreading ($infested infested)"
-            floodNests > 0 -> "Assault local nest — do NOT send lone Marines"
-            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "Flood discovered on Ring — intercept pods / assault Ring!"
+            infested > 0 -> "Defend city — ${effectiveStage.label} spreading ($infested infested)"
+            floodNests > 0 -> "${effectiveStage.label} nest active — do NOT send lone Marines"
+            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "${effectiveStage.label} on Ring — intercept pods / assault Ring!"
             else -> "Clear remaining Flood bodies & nests."
         }
 
@@ -3146,11 +3346,18 @@ class GameSimulation(
             else -> "${selectedSpace.size} ships selected"
         }
 
+        val locationsCopy = strategicLocations.map { loc ->
+            loc.copy(
+                hasFleetPresent = isFleetPresentAt(loc.id),
+                actualCargoSummary = actualFleetCargoSummaryAt(loc.id),
+            )
+        }
+
         val detectedFloodActors = spaceActors.count { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer }
         val spaceSnap = SpaceSimSnapshot(
             worldWidth = SpaceCatalog.SPACE_WIDTH,
             worldHeight = SpaceCatalog.SPACE_HEIGHT,
-            locations = strategicLocations.map { it.copy() },
+            locations = locationsCopy,
             actors = spaceActors.map { it.copy() },
             tracers = spaceTracers.map { it.copy() },
             bursts = spaceBursts.map { it.copy() },
@@ -3162,7 +3369,7 @@ class GameSimulation(
             canViewSpace = true, // LOCKED: always viewable regardless of fleet
             canControlSpace = playerSpaceVehicles > 0, // LOCKED: fleet required to control space units
             fleetSpriteIds = fleetSpriteIds.toList(),
-            fleetCargoPreview = fleetCargoPreview,
+            fleetCargoPreview = actualFleetCargoSummaryAt(selectedLocationId ?: activeLocationId),
             floodHeldCount = strategicLocations.count { it.owner == LocationOwner.FLOOD_HELD && it.floodDiscovered },
             unscHeldCount = strategicLocations.count { it.owner == LocationOwner.UNSC },
             globalInfestationPercent = globalInfestPct,
@@ -3183,6 +3390,7 @@ class GameSimulation(
                 primarySpace.kind == SpaceActorKind.UNSC_TRANSPORT &&
                 primarySpace.isPersistentShip &&
                 (primarySpace.spriteId == UnitSpriteId.PELICAN || primarySpace.cargoUnits.isNotEmpty()),
+            effectiveFloodStage = effectiveStage,
         )
 
         return SimSnapshot(
@@ -3265,6 +3473,9 @@ class GameSimulation(
             },
             hasPlanetTransport = entities.any { it.alive && it.faction == Faction.UNSC && it.isTransport },
             orbitalBlastRadius = PlaceholderTuning.ORBITAL_BLAST_RADIUS,
+            effectiveFloodStage = effectiveStage,
+            unscIdleCivilians = unscIdleCivs,
+            unscAssignedCivilians = unscAssignedCivs,
         )
     }
 }

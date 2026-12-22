@@ -91,6 +91,9 @@ data class StrategicLocation(
     var floodDiscovered: Boolean = true,
     var isRingHiddenSource: Boolean = false,
     var ringFloodMass: Int = 0,
+    // Bug 27 Build 1.0.15: live physical fleet presence & real cargo manifest
+    var hasFleetPresent: Boolean = false,
+    var actualCargoSummary: String? = null,
 ) {
     val canLand: Boolean
         get() = owner != LocationOwner.FLOOD_HELD || floodNests == 0
@@ -212,6 +215,8 @@ data class SpaceSimSnapshot(
     val selectedSpaceCargoCount: Int = 0,
     val selectedSpaceCargoLabels: List<String> = emptyList(),
     val selectedSpaceCanLand: Boolean = false,
+    // Bug 41 Build 1.0.15: single source of truth stage label for Space meter
+    val effectiveFloodStage: FloodStage = FloodStage.FERAL,
 )
 
 object SpaceCatalog {

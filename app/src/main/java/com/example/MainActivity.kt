@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
                         onCancelQueueItem = vm::cancelQueueItem,
                         onStartSetRally = vm::startSetRally,
                         onAutoStaff = vm::autoStaffBuildings,
+                        onStaffPlus = vm::staffBuildingPlus,
+                        onStaffMinus = vm::staffBuildingMinus,
                         onToggleWrapGrid = vm::toggleWrapGrid,
                         onToggleEventLog = vm::toggleEventLog,
                         onToggleObjectiveCard = vm::toggleObjectiveCard,

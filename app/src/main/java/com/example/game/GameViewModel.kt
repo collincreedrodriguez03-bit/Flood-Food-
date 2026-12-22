@@ -556,12 +556,27 @@ class GameViewModel : ViewModel() {
     fun travelOrLandAtLocation(locationId: String) {
         if (isTransitioning) return
         val loc = sim.strategicLocations.firstOrNull { it.id == locationId } ?: return
+        val isCurrent = loc.id == sim.activeLocationId
         val hasFleet = sim.playerSpaceVehicles > 0
-        val cargo = if (hasFleet) sim.prepareFleetCargoPreview() else null
+        val fleetHere = sim.isFleetPresentAt(locationId)
+
+        // Bug 27: NO teleport travel! If fleet is elsewhere, order ships to physically fly there first.
+        if (!isCurrent && !fleetHere) {
+            if (hasFleet) {
+                sim.orderFleetToLocation(locationId)
+                showToast("FLEET EN ROUTE TO ${loc.name.uppercase()} — WAIT FOR ARRIVAL")
+                syncSnapshot()
+            } else {
+                showToast("NO FLEET — BUILD SHIP AT AIRPAD")
+            }
+            return
+        }
+
+        val cargo = if (fleetHere || hasFleet) sim.actualFleetCargoSummaryAt(locationId) else null
         isTransitioning = true
         viewModelScope.launch {
             try {
-                val title = if (hasFleet) "TRANSIT TO ${loc.name.uppercase()}" else "SWITCHING TO ${loc.name.uppercase()}"
+                val title = if (isCurrent) "LANDING: ${loc.name.uppercase()}" else "TRANSIT TO ${loc.name.uppercase()}"
                 val sub = cargo ?: "Inspecting sector (2s orbital transition)"
                 // 2-second fade out -> switch -> fade in (LOCKED rule)
                 val halfMs = 1000L
@@ -576,25 +591,26 @@ class GameViewModel : ViewModel() {
                     }
                     delay(halfMs / steps)
                 }
-                if (hasFleet || loc.id == sim.activeLocationId) {
-                    sim.travelToLocation(locationId)
+                if (isCurrent || sim.travelToLocation(locationId, requireFleetAtDest = true)) {
+                    _uiState.update {
+                        it.copy(
+                            viewLayer = ViewLayer.PLANET,
+                            snapshot = sim.snapshot(),
+                            orbitalTargetingRemainingSec = 0f,
+                            orbitalPreviewWorld = null,
+                            mode = InteractionMode.COMMAND,
+                            spaceMode = InteractionMode.COMMAND,
+                            camera = CameraState(x = sim.hqPos.first + 95f, y = sim.hqPos.second - 95f, zoom = PlaceholderTuning.ZOOM_DEFAULT),
+                        )
+                    }
+                    for (i in steps downTo 0) {
+                        _uiState.update { it.copy(transitionAlpha = (i.toFloat() / steps)) }
+                        delay(halfMs / steps)
+                    }
+                    showToast("LANDED: ${loc.name.uppercase()}")
+                } else {
+                    showToast("FLEET NOT AT ${loc.name.uppercase()}")
                 }
-                _uiState.update {
-                    it.copy(
-                        viewLayer = ViewLayer.PLANET,
-                        snapshot = sim.snapshot(),
-                        orbitalTargetingRemainingSec = 0f,
-                        orbitalPreviewWorld = null,
-                        mode = InteractionMode.COMMAND,
-                        spaceMode = InteractionMode.COMMAND,
-                        camera = CameraState(x = sim.hqPos.first + 95f, y = sim.hqPos.second - 95f, zoom = PlaceholderTuning.ZOOM_DEFAULT),
-                    )
-                }
-                for (i in steps downTo 0) {
-                    _uiState.update { it.copy(transitionAlpha = (i.toFloat() / steps)) }
-                    delay(halfMs / steps)
-                }
-                showToast(if (hasFleet) "LANDED: ${loc.name.uppercase()}" else "ACTIVE SECTOR: ${loc.name.uppercase()}")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -802,8 +818,20 @@ class GameViewModel : ViewModel() {
     }
 
     fun autoStaffBuildings() {
-        val n = sim.autoAssignIdleStaff()
-        showToast(if (n > 0) "STAFFED $n CIVILIAN(S)" else "NO IDLE CIVS OR OPEN SLOTS")
+        val result = sim.staffSelectedOrIdleWithResult()
+        showToast(result.reason)
+        syncSnapshot()
+    }
+
+    fun staffBuildingPlus(buildingId: Int) {
+        val result = sim.staffBuildingPlus(buildingId)
+        showToast(result.reason)
+        syncSnapshot()
+    }
+
+    fun staffBuildingMinus(buildingId: Int) {
+        val result = sim.staffBuildingMinus(buildingId)
+        showToast(result.reason)
         syncSnapshot()
     }
 

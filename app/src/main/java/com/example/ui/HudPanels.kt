@@ -222,13 +222,17 @@ fun SelectedBuildingPanel(
     onCancelQueueItem: (Int, Int) -> Unit,
     onSetRallyClick: (Int) -> Unit,
     onAutoStaff: () -> Unit,
+    idleCivs: Int = 0,
+    assignedCivs: Int = 0,
+    onStaffPlus: (Int) -> Unit = { _ -> onAutoStaff() },
+    onStaffMinus: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
         color = HudScrimStrong,
         shape = MaterialTheme.shapes.small,
         modifier = modifier
-            .widthIn(min = 210.dp, max = 330.dp)
+            .widthIn(min = 230.dp, max = 360.dp)
             .border(1.dp, PanelBorder, MaterialTheme.shapes.small)
             .padding(8.dp)
             .testTag("selected_building_panel"),
@@ -250,15 +254,37 @@ fun SelectedBuildingPanel(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (info.maxStaff > 0) {
+                        val slotNote = when {
+                            info.staffCount >= info.maxStaff -> "FULL · Civs ${idleCivs} idle / ${assignedCivs} work"
+                            idleCivs == 0 && assignedCivs == 0 -> "NO CIVILIANS — train at HQ"
+                            idleCivs == 0 -> "0 idle · + reassigns from base"
+                            else -> "Civs: $idleCivs idle · $assignedCivs work"
+                        }
+                        Text(
+                            text = slotNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (info.staffCount >= info.maxStaff) AlertAmber else UnscOliveBright,
+                            maxLines = 1,
+                        )
+                    }
                 }
-                if (info.maxStaff > 0 && info.staffCount < info.maxStaff) {
-                    OutlinedButton(
-                        onClick = onAutoStaff,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("STAFF", style = MaterialTheme.typography.labelSmall)
+                if (info.maxStaff > 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { onStaffMinus(info.entityId) },
+                            enabled = info.staffCount > 0,
+                            modifier = Modifier.height(48.dp).testTag("building_staff_minus"),
+                        ) {
+                            Text("−", style = MaterialTheme.typography.titleSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { onStaffPlus(info.entityId) },
+                            enabled = info.staffCount < info.maxStaff && (idleCivs + assignedCivs) > 0,
+                            modifier = Modifier.height(48.dp).testTag("building_staff_plus"),
+                        ) {
+                            Text("+", style = MaterialTheme.typography.titleSmall)
+                        }
                     }
                 }
             }
