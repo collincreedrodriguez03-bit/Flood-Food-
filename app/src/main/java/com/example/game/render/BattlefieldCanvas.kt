@@ -53,6 +53,9 @@ import com.example.game.sim.ArenaMath
 import com.example.game.sim.BuildGhostState
 import com.example.game.sim.BuildingType
 import com.example.game.sim.CorruptionPatch
+import com.example.game.sim.InfestationThird
+import com.example.game.sim.UnitCatalog
+import com.example.game.sprites.UnitSpriteId
 import com.example.game.sim.EntityKind
 import com.example.game.sim.Faction
 import com.example.game.sim.InteractionMode
@@ -324,10 +327,29 @@ fun BattlefieldCanvas(
             }
         }
 
-        // 5. Order lines & factory rally pins for selected entities (strict Euclidean box arena lines)
+        // 5. Range rings (Rusted Warfare feel) + order lines & factory rally pins for selected entities
         val dashOrder = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+        val dashRange = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
         for (e in snapshot.entities) {
             if (!e.selected || !e.alive) continue
+            val weaponRange = when {
+                e.buildingType == BuildingType.TURRET -> PlaceholderTuning.TURRET_RANGE
+                e.kind == EntityKind.MARINE_SQUAD -> PlaceholderTuning.MARINE_RANGE
+                e.kind == EntityKind.UNSC_COMBAT_UNIT -> UnitCatalog.specFor(e.spriteId)?.range ?: PlaceholderTuning.MARINE_RANGE
+                e.kind == EntityKind.CIVILIAN && e.spriteId == UnitSpriteId.CIV_MILITIA -> PlaceholderTuning.MILITIA_RANGE
+                e.spriteId == UnitSpriteId.FLOOD_PURE_RANGED -> PlaceholderTuning.FLOOD_PURE_RANGED_RANGE
+                else -> 0f
+            }
+            if (weaponRange > 0f) {
+                val scR = toScreen(e.x, e.y)
+                val ringColor = if (e.faction == Faction.FLOOD) Color(0x557BE83A) else Color(0x55B4CC82)
+                drawCircle(
+                    color = ringColor,
+                    radius = weaponRange * zoom,
+                    center = scR,
+                    style = Stroke(width = 1.4f, pathEffect = dashRange),
+                )
+            }
             if (e.isProducer) {
                 val s1 = toScreen(e.x, e.y)
                 val s2 = toScreen(e.rallyX, e.rallyY)
@@ -446,20 +468,25 @@ fun BattlefieldCanvas(
             }
         }
 
-        // 7. Translucent drifting spore fog over Flood corruption zones (non-opaque so silhouettes pop!)
+        // 7. Translucent drifting spore haze scaled by infestation third (readable horror dread, zero silhouette clutter!)
+        val (fogCore, fogMid) = when (snapshot.infestationThird) {
+            InfestationThird.FERAL -> Color(0x164E3538) to Color(0x0A332028)
+            InfestationThird.HIVE_PODS -> Color(0x1E6B3E56) to Color(0x104A2A3B)
+            InfestationThird.FLOOD_WORLD -> Color(0x2878344B) to Color(0x164E5D2B)
+        }
         for (patch in snapshot.corruptionPatches) {
             val sc = toScreen(patch.x, patch.y)
-            val reach = patch.radius * zoom * 1.25f
+            val reach = patch.radius * zoom * 1.18f
             if (sc.x < -reach || sc.x > size.width + reach || sc.y < -reach || sc.y > size.height + reach) continue
-            val driftX = sin(snapshot.simTimeSec * 0.45f + patch.seed) * 18f * zoom
-            val driftY = cos(snapshot.simTimeSec * 0.35f + patch.seed) * 12f * zoom
+            val driftX = sin(snapshot.simTimeSec * 0.42f + patch.seed) * 14f * zoom
+            val driftY = cos(snapshot.simTimeSec * 0.34f + patch.seed) * 10f * zoom
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x2E7BE83A), Color(0x164C6E3B), Color.Transparent),
+                    colors = listOf(fogCore, fogMid, Color.Transparent),
                     center = Offset(sc.x + driftX, sc.y + driftY),
-                    radius = patch.radius * zoom * 0.92f,
+                    radius = patch.radius * zoom * 0.86f,
                 ),
-                radius = patch.radius * zoom * 0.92f,
+                radius = patch.radius * zoom * 0.86f,
                 center = Offset(sc.x + driftX, sc.y + driftY),
             )
         }
@@ -630,53 +657,53 @@ private fun DrawScope.drawCorruptionPatch(
     simTimeSec: Float,
 ) {
     val r = patch.radius * zoom
-    // Deep bruised violet/brown biomass pool
+    // Deep bruised maroon/flesh biomass pool (high contrast under dark Flood silhouettes)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xDD401E36).copy(alpha = patch.intensity),
-                Color(0xBB3A2218).copy(alpha = patch.intensity * 0.85f),
-                Color(0x662B1A22).copy(alpha = patch.intensity * 0.55f),
+                Color(0xC83A1A28).copy(alpha = patch.intensity),
+                Color(0x9E2F1A18).copy(alpha = patch.intensity * 0.85f),
+                Color(0x52211419).copy(alpha = patch.intensity * 0.50f),
                 Color.Transparent,
             ),
             center = center,
-            radius = r * 1.15f,
+            radius = r * 1.08f,
         ),
-        radius = r * 1.15f,
+        radius = r * 1.08f,
         center = center,
     )
 
-    // Radiating creeping flesh tendrils (deterministic per patch seed)
+    // Restrained creeping tendrils with subtle veins (no noisy bright green web!)
     val rng = Random(patch.seed)
-    val tendrilCount = 10 + (patch.intensity * 8).toInt()
+    val tendrilCount = 6 + (patch.intensity * 4).toInt()
     for (i in 0 until tendrilCount) {
-        val baseAngle = (i.toFloat() / tendrilCount) * Math.PI.toFloat() * 2f + (rng.nextFloat() - 0.5f) * 0.35f
-        val len = r * (0.72f + rng.nextFloat() * 0.62f)
-        val midAngle = baseAngle + (rng.nextFloat() - 0.5f) * 0.55f
+        val baseAngle = (i.toFloat() / tendrilCount) * Math.PI.toFloat() * 2f + (rng.nextFloat() - 0.5f) * 0.42f
+        val len = r * (0.62f + rng.nextFloat() * 0.44f)
+        val midAngle = baseAngle + (rng.nextFloat() - 0.5f) * 0.50f
         val pMid = Offset(center.x + cos(midAngle) * len * 0.55f, center.y + sin(midAngle) * len * 0.55f)
         val pEnd = Offset(center.x + cos(baseAngle) * len, center.y + sin(baseAngle) * len)
-        drawLine(Color(0xBB4A2237), center, pMid, strokeWidth = (8f * zoom * patch.intensity).coerceAtLeast(3f), cap = StrokeCap.Round)
-        drawLine(Color(0xAA6B3E61), pMid, pEnd, strokeWidth = (4.5f * zoom * patch.intensity).coerceAtLeast(2f), cap = StrokeCap.Round)
-        drawLine(Color(0x887BE83A), pMid, pEnd, strokeWidth = 1.3f * zoom.coerceAtLeast(0.8f), cap = StrokeCap.Round)
+        drawLine(Color(0x993E1C2B), center, pMid, strokeWidth = (6f * zoom * patch.intensity).coerceAtLeast(2.2f), cap = StrokeCap.Round)
+        drawLine(Color(0x78542C44), pMid, pEnd, strokeWidth = (3.2f * zoom * patch.intensity).coerceAtLeast(1.4f), cap = StrokeCap.Round)
+        drawLine(Color(0x3D6BA636), pMid, pEnd, strokeWidth = (0.9f * zoom).coerceAtLeast(0.6f), cap = StrokeCap.Round)
     }
 
-    // Pulsing toxic-green pustule glow sacs
-    repeat(5) { idx ->
-        val a = idx * 1.3f + patch.seed * 0.1f
-        val d = r * (0.18f + (idx % 3) * 0.22f)
+    // Subtle organic spore pustules (muted glow so Flood silhouettes stay crisp)
+    repeat(3) { idx ->
+        val a = idx * 2.1f + patch.seed * 0.1f
+        val d = r * (0.20f + (idx % 3) * 0.20f)
         val sx = center.x + cos(a).toFloat() * d
         val sy = center.y + sin(a).toFloat() * d
-        val sacR = (10f + idx * 3f + pulse * 4f) * zoom * 0.85f
+        val sacR = (6.5f + idx * 1.8f + pulse * 2.2f) * zoom * 0.85f
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xCC9BFF5A), Color(0x557BE83A), Color.Transparent),
+                colors = listOf(Color(0x667EC948), Color(0x28568C2E), Color.Transparent),
                 center = Offset(sx, sy),
-                radius = sacR * 1.9f,
+                radius = sacR * 1.45f,
             ),
-            radius = sacR * 1.9f,
+            radius = sacR * 1.45f,
             center = Offset(sx, sy),
         )
-        drawCircle(Color(0xFF83D946), sacR * 0.42f, Offset(sx, sy))
+        drawCircle(Color(0xCC6FAE3B), sacR * 0.36f, Offset(sx, sy))
     }
     if (simTimeSec < -1f) return
 }
@@ -688,21 +715,21 @@ private fun DrawScope.drawEntityCorruptionAura(
     pulse: Float,
     ratio: Float,
 ) {
-    val r = radiusPx * (1.85f + ratio * 0.5f)
+    val r = radiusPx * (1.45f + ratio * 0.35f)
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0x996B3E61), Color(0x557BE83A), Color.Transparent),
+            colors = listOf(Color(0x6652243B), Color(0x266BA636), Color.Transparent),
             center = center,
             radius = r,
         ),
         radius = r,
         center = center,
     )
-    for (i in 0..5) {
-        val a = i * 1.05f + entityId * 0.4f
-        val ex = center.x + cos(a) * r * (0.72f + pulse * 0.1f)
-        val ey = center.y + sin(a) * r * (0.72f + pulse * 0.1f)
-        drawLine(Color(0xAA7BE83A), center, Offset(ex, ey), strokeWidth = 2f, cap = StrokeCap.Round)
+    for (i in 0..2) {
+        val a = i * 2.09f + entityId * 0.4f
+        val ex = center.x + cos(a) * r * (0.68f + pulse * 0.08f)
+        val ey = center.y + sin(a) * r * (0.68f + pulse * 0.08f)
+        drawLine(Color(0x487BE83A), center, Offset(ex, ey), strokeWidth = 1.4f, cap = StrokeCap.Round)
     }
 }
 

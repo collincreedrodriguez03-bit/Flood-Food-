@@ -88,6 +88,7 @@ import com.example.game.ViewLayer
 import com.example.game.render.BattlefieldCanvas
 import com.example.game.render.TacticalMinimap
 import com.example.game.sim.BuildingType
+import com.example.game.sim.Faction
 import com.example.game.sim.GamePhase
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
@@ -464,9 +465,13 @@ fun GameHudScreen(
                         onClick = onToggleObjectiveCard,
                         label = {
                             Text(
-                                text = "${snap.activeSectorName} · ${snap.floodStage.label}",
+                                text = if (snap.floodDiscovered) {
+                                    "${snap.activeSectorName} · ${snap.floodStage.label}"
+                                } else {
+                                    "${snap.activeSectorName} · Scout"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (snap.objectiveAlert != null) AlertAmber else UnscOliveBright,
+                                color = if (snap.floodDiscovered && snap.objectiveAlert != null) AlertAmber else UnscOliveBright,
                                 maxLines = 1,
                             )
                         },
@@ -494,14 +499,18 @@ fun GameHudScreen(
                             ) {
                                 Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     val pacingObjective = when {
+                                        !snap.floodDiscovered ->
+                                            "Build base, protect civilians, scout space."
+                                        snap.spaceState.actors.any { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } ->
+                                            "Intercept incoming pods & defend city."
                                         snap.floodNests > 0 && snap.playerBuildings < 4 ->
                                             "Build base, claim colony & staff Mines."
                                         snap.floodNests > 0 && snap.unscArmyCount < 6 ->
                                             "Train army (6+) & prep turrets."
                                         snap.floodNests > 0 ->
-                                            "Assault Nest & ready Airpad."
+                                            "Defend city & assault Nest."
                                         snap.totalGlobalFloodNests > 0 ->
-                                            "Switch to SPACE & purge Ring."
+                                            "Switch to SPACE — intercept pods / assault Ring."
                                         else -> "Clear all Flood bodies & nests."
                                     }
                                     Text(
@@ -510,18 +519,27 @@ fun GameHudScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
                                     )
-                                    LinearProgressIndicator(
-                                        progress = { (snap.floodMass.toFloat() / snap.waveMassThreshold.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                                        color = AlertAmber,
-                                        trackColor = Color(0xFF283326),
-                                    )
-                                    Text(
-                                        text = "Mass ${snap.floodMass}/${snap.waveMassThreshold} · W${snap.wavesLaunched} (events only)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AlertAmber,
-                                        maxLines = 1,
-                                    )
+                                    if (snap.floodDiscovered) {
+                                        LinearProgressIndicator(
+                                            progress = { (snap.floodMass.toFloat() / snap.waveMassThreshold.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                                            color = AlertAmber,
+                                            trackColor = Color(0xFF283326),
+                                        )
+                                        Text(
+                                            text = "Mass ${snap.floodMass}/${snap.waveMassThreshold} · W${snap.wavesLaunched} (events only)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AlertAmber,
+                                            maxLines = 1,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Telemetry: No local threat detected",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
                                     Text(
                                         text = "Local ${snap.activeSectorName}: ${snap.infestationPercent}%",
                                         style = MaterialTheme.typography.labelSmall,
@@ -1107,7 +1125,9 @@ private fun InfestationHelpDialog(
                 Text(worldBreakdown, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 EndStatRow("Local % (${snapshot.activeSectorName})", "${snapshot.infestationPercent}%", if (snapshot.infestationPercent > 0) FloodToxic else PassiveBlue)
                 if (selectedWorld != null && selectedWorld.id != snapshot.spaceState.activeLocationId) {
-                    EndStatRow("Selected World (${selectedWorld.name})", "${selectedWorld.infestationPercent}%", FloodToxic)
+                    val selValue = if (selectedWorld.floodDiscovered) "${selectedWorld.infestationPercent}%" else "?% (Unscanned)"
+                    val selColor = if (selectedWorld.floodDiscovered && selectedWorld.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurfaceVariant
+                    EndStatRow("Selected World (${selectedWorld.name})", selValue, selColor)
                 }
                 EndStatRow("Flood Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
                 EndStatRow("Stage Third (from Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)

@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.13).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.14).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -47,6 +47,10 @@ class GameSimulation(
     var totalMassEarned: Int = 0
         private set
     var floodStage: FloodStage = FloodStage.FERAL
+        private set
+    var podLaunchMass: Int = 0
+        private set
+    var consumedHostCount: Int = 0
         private set
     var wavesLaunched: Int = 0
         private set
@@ -92,7 +96,9 @@ class GameSimulation(
         val corruptionPatches: MutableList<CorruptionPatch> = mutableListOf(),
         var totalInitialPassives: Int = 1,
         var consumedPassiveAssets: Int = 0,
+        var consumedHostCount: Int = 0,
         var floodMass: Int = PlaceholderTuning.INITIAL_FLOOD_MASS,
+        var podLaunchMass: Int = 0,
         var totalMassEarned: Int = 0,
         var floodStage: FloodStage = FloodStage.FERAL,
         var wavesLaunched: Int = 0,
@@ -120,7 +126,9 @@ class GameSimulation(
         nextQueueId = 1
         simTimeSec = 0f
         consumedPassiveAssets = 0
+        consumedHostCount = 0
         floodMass = PlaceholderTuning.INITIAL_FLOOD_MASS
+        podLaunchMass = 0
         totalMassEarned = 0
         floodStage = FloodStage.FERAL
         wavesLaunched = 0
@@ -252,58 +260,66 @@ class GameSimulation(
         syncActiveLocationStats()
         syncRingLocationStats()
 
-        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Jungle clean · Passive city patrolling · Scout Ring/Space! [Mass=0]")
+        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Jungle clean · Passive city patrolling · Scout space with fleet! [Mass=0]")
     }
 
     private fun initHiddenRingSector() {
         val ringState = SurfaceSectorState(
             hqPos = 512f to 2560f,
-            colonyPos = 2050f to 960f,
+            colonyPos = 1960f to 1140f,
             nestPos = 2688f to 512f,
         )
         runInSectorState(ringState, suppressLogs = true, background = true) {
-            // Ring passive outpost hosts (untouched at t=0 — Flood consumes them organically in background!)
-            spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 2140f, 890f)
-            spawnPassiveBuilding(UnitSpriteId.BLDG_DEPOT, Faction.PASSIVE, 2060f, 1020f)
-            spawnPassiveBuilding(UnitSpriteId.BLDG_CLINIC, Faction.PASSIVE, 2240f, 1010f)
-            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 2160f, 960f)
-            listOf(2120f to 920f, 2210f to 950f, 2090f to 990f, 2290f to 940f).forEachIndexed { idx, (cx, cy) ->
+            // Ring passive outpost hosts (12 assets total [PH]):
+            // Forward scavenger edge slowly reachable by feral scouts (~350-445u from SW patrol arc)
+            val fwdWorker = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2325f, 795f)
+            fwdWorker.orderType = OrderType.HOLD
+            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 2260f, 860f)
+
+            // Main Ring outpost safely separated (~720-860u SW) so Flood CANNOT consume Ring in 60s!
+            spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 1940f, 1080f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_DEPOT, Faction.PASSIVE, 1860f, 1180f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_CLINIC, Faction.PASSIVE, 2040f, 1170f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_POWER_PLANT, Faction.PASSIVE, 1930f, 1260f)
+            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 1980f, 1140f)
+            spawnVehicle(UnitSpriteId.CIV_COLONY_HAULER, Faction.PASSIVE, 1890f, 1090f)
+            listOf(1960f to 1090f, 2010f to 1130f).forEachIndexed { idx, (cx, cy) ->
                 val rc = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, cx, cy)
                 rc.orderType = OrderType.WORK
                 rc.patrolWaypointIndex = idx
             }
-            val rGuard = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.PASSIVE, 2180f, 900f)
-            rGuard.orderType = OrderType.PATROL
-            rGuard.patrolAnchorX = 2180f; rGuard.patrolAnchorY = 900f
-            rGuard.targetX = 2280f; rGuard.targetY = 990f
+            listOf(
+                (2040f to 1060f) to (2110f to 1120f),
+                (2000f to 1160f) to (1920f to 1210f),
+            ).forEach { (a, b) ->
+                val rGuard = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.PASSIVE, a.first, a.second)
+                rGuard.orderType = OrderType.PATROL
+                rGuard.patrolAnchorX = a.first
+                rGuard.patrolAnchorY = a.second
+                rGuard.targetX = b.first
+                rGuard.targetY = b.second
+            }
 
-            // Hardened Ring Flood Nest — ZERO Pure Forms at start (unlock ONLY at Hive+)!
+            // Small feral Ring Flood Nest — ZERO Pure Forms at start (unlock ONLY at Hive+!)
             spawnFloodNest(nestPos.first, nestPos.second)
             val guards = listOf(
-                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2585f, 580f),
-                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2655f, 615f),
-                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2740f, 590f),
-                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2610f, 445f),
-                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2575f, 515f),
-                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2635f, 600f),
-                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2755f, 535f),
-                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2555f, 560f),
-                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2645f, 435f),
-                spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2615f, 540f),
-                spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2705f, 460f),
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2600f, 575f),
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2645f, 610f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2585f, 520f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2745f, 540f),
+                spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2635f, 455f),
             )
             guards.forEachIndexed { idx, g ->
-                val a = idx * 0.58f
+                val a = idx * 1.15f
                 g.orderType = OrderType.PATROL
                 g.patrolAnchorX = g.x
                 g.patrolAnchorY = g.y
-                g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a).toFloat() * 125f, worldWidth, g.radius + 16f)
-                g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a).toFloat() * 125f, worldHeight, g.radius + 16f)
+                g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a).toFloat() * 115f, worldWidth, g.radius + 16f)
+                g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a).toFloat() * 115f, worldHeight, g.radius + 16f)
             }
-            corruptionPatches.add(CorruptionPatch(nestPos.first, nestPos.second, 360f, 1.0f, 101))
-            corruptionPatches.add(CorruptionPatch(nestPos.first - 210f, nestPos.second + 150f, 190f, 0.72f, 202))
-            corruptionPatches.add(CorruptionPatch(nestPos.first + 165f, nestPos.second + 125f, 165f, 0.65f, 303))
-            corruptionPatches.add(CorruptionPatch(nestPos.first - 140f, nestPos.second - 130f, 150f, 0.60f, 404))
+            // Tight starting corruption strictly around the small nest (grows organically from consumed hosts)
+            corruptionPatches.add(CorruptionPatch(nestPos.first, nestPos.second, 185f, 0.78f, 101))
+            corruptionPatches.add(CorruptionPatch(nestPos.first - 95f, nestPos.second + 78f, 115f, 0.56f, 202))
             totalInitialPassives = entities.count {
                 it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE ||
                     (it.kind == EntityKind.CIVILIAN && it.faction == Faction.PASSIVE)
@@ -318,7 +334,9 @@ class GameSimulation(
             corruptionPatches = corruptionPatches.toMutableList(),
             totalInitialPassives = totalInitialPassives,
             consumedPassiveAssets = consumedPassiveAssets,
+            consumedHostCount = consumedHostCount,
             floodMass = floodMass,
+            podLaunchMass = podLaunchMass,
             totalMassEarned = totalMassEarned,
             floodStage = floodStage,
             wavesLaunched = wavesLaunched,
@@ -335,7 +353,9 @@ class GameSimulation(
         corruptionPatches.addAll(state.corruptionPatches)
         totalInitialPassives = state.totalInitialPassives
         consumedPassiveAssets = state.consumedPassiveAssets
+        consumedHostCount = state.consumedHostCount
         floodMass = state.floodMass
+        podLaunchMass = state.podLaunchMass
         totalMassEarned = state.totalMassEarned
         floodStage = state.floodStage
         wavesLaunched = state.wavesLaunched
@@ -355,7 +375,9 @@ class GameSimulation(
             corruptionPatches = corruptionPatches.toMutableList(),
             totalInitialPassives = totalInitialPassives,
             consumedPassiveAssets = consumedPassiveAssets,
+            consumedHostCount = consumedHostCount,
             floodMass = floodMass,
+            podLaunchMass = podLaunchMass,
             totalMassEarned = totalMassEarned,
             floodStage = floodStage,
             wavesLaunched = wavesLaunched,
@@ -376,7 +398,9 @@ class GameSimulation(
             state.corruptionPatches.addAll(corruptionPatches)
             state.totalInitialPassives = totalInitialPassives
             state.consumedPassiveAssets = consumedPassiveAssets
+            state.consumedHostCount = consumedHostCount
             state.floodMass = floodMass
+            state.podLaunchMass = podLaunchMass
             state.totalMassEarned = totalMassEarned
             state.floodStage = floodStage
             state.wavesLaunched = wavesLaunched
@@ -747,18 +771,32 @@ class GameSimulation(
     fun canSpawnPureForm(stage: FloodStage = floodStage): Boolean =
         stage.ordinal >= FloodStage.HIVE.ordinal
 
-    fun addFloodMassFromEvent(amount: Int, reasonTag: String) {
+    fun recordConsumedHost(count: Int = 1) {
+        if (count <= 0) return
+        consumedHostCount += count
+        updateFloodStageFromMass()
+    }
+
+    fun addFloodMassFromEvent(amount: Int, reasonTag: String, hostsConsumed: Int = 0) {
         if (amount <= 0) return
+        if (hostsConsumed > 0) consumedHostCount += hostsConsumed
         floodMass += amount
+        podLaunchMass += amount
         totalMassEarned += amount
         updateFloodStageFromMass()
-        logEvent(reasonTag, "+$amount Flood Mass (total $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD})", isFlood = true)
-        while (floodMass >= PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD) {
+        logEvent(reasonTag, "+$amount Flood Mass (wave $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD}, hosts $consumedHostCount)", isFlood = true)
+        while (floodMass >= PlaceholderTuning.WAVE_MASS_THRESHOLD) {
             val nest = entities.firstOrNull { it.isFloodNest } ?: break
-            floodMass -= PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD
+            floodMass -= PlaceholderTuning.WAVE_MASS_THRESHOLD
             wavesLaunched++
             launchWaveFromNest(nest)
-            // Bug 41: Ring (or any Flood nest reaching Mass threshold [PH]) launches pod/spore through Space!
+        }
+        // Build 1.0.14 [PH]: Space pods launch ONLY at Hive+ stage AND podLaunchMass >= POD_LAUNCH_MASS_THRESHOLD!
+        while (floodStage.ordinal >= FloodStage.HIVE.ordinal &&
+            podLaunchMass >= PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD
+        ) {
+            if (!entities.any { it.isFloodNest }) break
+            podLaunchMass -= PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD
             if (isBackgroundTick || activeLocationId == SpaceCatalog.ID_RING || strategicLocations.any { it.owner == LocationOwner.FLOOD_HELD }) {
                 launchFloodSpaceEventFromHeldLocation()
             }
@@ -767,18 +805,17 @@ class GameSimulation(
 
     private fun updateFloodStageFromMass() {
         val next = when {
-            totalMassEarned >= FloodStage.COORDINATED.massThreshold -> FloodStage.COORDINATED
-            totalMassEarned >= FloodStage.PROTO_GRAVEMIND.massThreshold -> FloodStage.PROTO_GRAVEMIND
-            totalMassEarned >= FloodStage.HIVE.massThreshold -> FloodStage.HIVE
+            totalMassEarned >= FloodStage.COORDINATED.massThreshold &&
+                consumedHostCount >= FloodStage.COORDINATED.consumedThreshold -> FloodStage.COORDINATED
+            totalMassEarned >= FloodStage.PROTO_GRAVEMIND.massThreshold &&
+                consumedHostCount >= FloodStage.PROTO_GRAVEMIND.consumedThreshold -> FloodStage.PROTO_GRAVEMIND
+            totalMassEarned >= FloodStage.HIVE.massThreshold &&
+                consumedHostCount >= FloodStage.HIVE.consumedThreshold -> FloodStage.HIVE
             else -> FloodStage.FERAL
         }
         if (next != floodStage) {
             floodStage = next
-            logEvent("STAGE", "Flood evolved to ${next.label.uppercase()} (earned Mass: $totalMassEarned)", isFlood = true, isAlert = true)
-            // Fully infested/active Hive locations can launch pods/spores when Flood reaches Hive or higher!
-            if (canSpawnPureForm(next)) {
-                launchFloodSpaceEventFromHeldLocation()
-            }
+            logEvent("STAGE", "Flood evolved to ${next.label.uppercase()} (Mass: $totalMassEarned, hosts: $consumedHostCount)", isFlood = true, isAlert = true)
         }
     }
 
@@ -2800,7 +2837,7 @@ class GameSimulation(
             ) {
                 consumedPassiveAssets++
             }
-            addFloodMassFromEvent(consumeMass, "CONSUME")
+            addFloodMassFromEvent(consumeMass, "CONSUME", hostsConsumed = if (consumeMass > 0) 1 else 0)
         }
     }
 
@@ -2815,7 +2852,7 @@ class GameSimulation(
         bursts.add(BurstEffect(target.x, target.y, target.radius + 18f, 0xFF7BE83AL, 0.5f, 0.5f))
         spawnFloodUnit(EntityKind.FLOOD_INFECTION, target.x + 22f, target.y + 18f)
         logEvent("INFEST", "${target.spriteId.displayName} infested (silhouette preserved)!", isFlood = true, isAlert = true)
-        addFloodMassFromEvent(PlaceholderTuning.MASS_GAIN_CONSUME_VEHICLE, "INFEST")
+        addFloodMassFromEvent(PlaceholderTuning.MASS_GAIN_CONSUME_VEHICLE, "INFEST", hostsConsumed = 1)
     }
 
     private fun advanceClaim(target: SimEntity, dt: Float) {
@@ -3075,19 +3112,20 @@ class GameSimulation(
             else -> "Rebuild path active"
         }
 
-        val objectiveAlert = when {
-            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging Flood!"
-            infested > 0 -> "Flood biomass spreading ($infested infested)"
-            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Detected incoming Flood pod!"
-            floodNests > 0 -> "Nest active — do NOT send lone Marines"
-            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "Flood discovered on Ring — intercept/assault!"
-            else -> "Sector clear · Scout Space & Ring with Fleet"
-        }
-
         val ringLoc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING }
         val ringState = sectorStates[SpaceCatalog.ID_RING]
         val anyFloodDiscovered = strategicLocations.any { it.floodDiscovered && (it.floodBodies > 0 || it.floodNests > 0) } ||
             entities.any { it.isFloodBody || it.isFloodNest }
+
+        val objectiveAlert = when {
+            !anyFloodDiscovered -> "Build base, protect civilians, scout space."
+            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging Flood!"
+            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Flood pod!"
+            infested > 0 -> "Defend city — Flood spreading ($infested infested)"
+            floodNests > 0 -> "Assault local nest — do NOT send lone Marines"
+            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "Flood discovered on Ring — intercept pods / assault Ring!"
+            else -> "Clear remaining Flood bodies & nests."
+        }
 
         entities.firstOrNull { it.isFloodNest }?.let { nestPos = it.x to it.y }
         entities.firstOrNull { it.alive && it.buildingType == BuildingType.HQ }?.let { hqPos = it.x to it.y }
@@ -3208,6 +3246,8 @@ class GameSimulation(
             floodDiscovered = anyFloodDiscovered,
             ringFloodMass = if (activeLocationId == SpaceCatalog.ID_RING) floodMass else (ringState?.floodMass ?: ringLoc?.ringFloodMass ?: 0),
             ringFloodStage = if (activeLocationId == SpaceCatalog.ID_RING) floodStage else (ringState?.floodStage ?: FloodStage.FERAL),
+            consumedHostCount = consumedHostCount,
+            ringConsumedHosts = if (activeLocationId == SpaceCatalog.ID_RING) consumedHostCount else (ringState?.consumedHostCount ?: 0),
             selectedTransport = selected.singleOrNull()?.takeIf { it.isTransport }?.let { tp ->
                 val cap = tp.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
                 SelectedTransportInfo(

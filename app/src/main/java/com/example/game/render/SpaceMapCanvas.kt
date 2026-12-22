@@ -362,6 +362,14 @@ fun SpaceMapCanvas(
             val heading = actor.angleDeg
 
             if (actor.selected) {
+                if (actor.faction == Faction.UNSC && actor.attackRange > 0f) {
+                    drawCircle(
+                        color = Color(0x4CB4CC82),
+                        radius = actor.attackRange * scale,
+                        center = pos,
+                        style = Stroke(width = 1.4f, pathEffect = dashSeam),
+                    )
+                }
                 drawCircle(Color(0x36B4CC82), 29f, pos)
                 drawCircle(Color(0xFFE6F4A8), 29f, pos, style = Stroke(width = 2.6f))
             }

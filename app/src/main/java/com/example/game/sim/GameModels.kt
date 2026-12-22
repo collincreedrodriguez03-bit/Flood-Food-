@@ -23,11 +23,11 @@ enum class EntityKind {
     FLOOD_NEST,
 }
 
-enum class FloodStage(val label: String, val massThreshold: Int) {
-    FERAL("Feral", 0),
-    HIVE("Hive", 50),
-    PROTO_GRAVEMIND("Proto-Gravemind", 95),
-    COORDINATED("Coordinated", 145),
+enum class FloodStage(val label: String, val massThreshold: Int, val consumedThreshold: Int) {
+    FERAL("Feral", 0, 0),
+    HIVE("Hive", 60, 3), // [PH] requires real earned Mass AND consumed hosts/buildings/vehicles
+    PROTO_GRAVEMIND("Proto-Gravemind", 140, 6), // [PH]
+    COORDINATED("Coordinated", 240, 9), // [PH]
 }
 
 data class CorruptionPatch(
@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.13"
+    const val BUILD_VERSION = "Build 1.0.14"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -90,15 +90,15 @@ object PlaceholderTuning {
     // LOCKED rule: starting Flood Mass MUST be 0 (never triggers a wave before consumption/attack).
     const val INITIAL_FLOOD_MASS = 0
 
-    // PLACEHOLDER wave Mass threshold (constant — NO wave-number term, NO timer).
-    const val WAVE_MASS_THRESHOLD = 30
+    // PLACEHOLDER [PH] wave Mass threshold (constant — NO wave-number term, NO timer).
+    const val WAVE_MASS_THRESHOLD = 60
 
-    // PLACEHOLDER Mass gains from actual Flood events only
-    const val MASS_GAIN_ON_ATTACK_HIT = 2
-    const val MASS_GAIN_CONSUME_CIVILIAN = 10
-    const val MASS_GAIN_CONSUME_MARINE = 12
-    const val MASS_GAIN_CONSUME_VEHICLE = 16
-    const val MASS_GAIN_CONSUME_BUILDING = 22
+    // PLACEHOLDER [PH] Mass gains from actual Flood consumption/attack events only
+    const val MASS_GAIN_ON_ATTACK_HIT = 1
+    const val MASS_GAIN_CONSUME_CIVILIAN = 8
+    const val MASS_GAIN_CONSUME_MARINE = 10
+    const val MASS_GAIN_CONSUME_VEHICLE = 14
+    const val MASS_GAIN_CONSUME_BUILDING = 20
 
     // PLACEHOLDER HP values (Nest HARDENED stronghold: 2-4 Marines CANNOT solo/rush-win in 45s!)
     const val HP_MARINE_SQUAD = 135f
@@ -159,11 +159,11 @@ object PlaceholderTuning {
 
     const val CLAIM_RADIUS = 62f
     const val CLAIM_TIME_SEC = 2.4f // Deliberate capture pacing so player defends claim squads
-    const val INFEST_CONTACT_RATE = 0.28f // per second while actively attacked/infested by Flood
+    const val INFEST_CONTACT_RATE = 0.08f // [PH] per second while actively attacked/infested by Flood
 
     // Bug 41 autonomous world & detection radii [PH]
-    const val POD_LAUNCH_MASS_THRESHOLD = 30 // [PH] Mass earned via consumption/attack to launch a Space pod/spore
-    const val FLOOD_HUNT_RANGE = 580f // [PH] Autonomous Ring scout host-seeking range (no idle timer!)
+    const val POD_LAUNCH_MASS_THRESHOLD = 75 // [PH] Mass earned via consumption/attack (Hive+ only) to launch a Space pod/spore
+    const val FLOOD_HUNT_RANGE = 400f // [PH] Autonomous Ring scout host-seeking range (no idle timer!)
     const val CIVILIAN_FLEE_RANGE = 220f // [PH] Distance at which passive civilians flee Flood
     const val MILITIA_DETECT_RANGE = 260f // [PH] Distance at which passive city military reacts & calls help
     const val MILITIA_HELP_COOLDOWN_SEC = 18f // [PH] Cooldown between city distress alerts
@@ -448,6 +448,9 @@ data class SimSnapshot(
     val floodDiscovered: Boolean = false,
     val ringFloodMass: Int = 0,
     val ringFloodStage: FloodStage = FloodStage.FERAL,
+    // Bug 41 Build 1.0.14: consumed-host stage gate telemetry [PH]
+    val consumedHostCount: Int = 0,
+    val ringConsumedHosts: Int = 0,
     // Bug 44: Transport cargo panel & orbital radius telemetry
     val selectedTransport: SelectedTransportInfo? = null,
     val hasPlanetTransport: Boolean = false,

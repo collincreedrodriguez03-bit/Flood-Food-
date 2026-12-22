@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.13` (`versionName = "1.0.13"`, `versionCode = 1013`)
+**Current Version:** `Build 1.0.14` (`versionName = "1.0.14"`, `versionCode = 1014`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -34,7 +34,7 @@ Planet and Space share unified RTS controls; only the layer and unit types diffe
 
 ## Locked Rules Summary
 - **Map Wrap Rule:** Planet/Ring surfaces are **non-wrapping Box Arenas** with visible boundaries. Only the 4-destination Space layer wraps.
-- **Start State (Bug 41):** Player starts on a clean **Jungle Planet** (HQ/Mine/Reactor, idle Marines, working civilians, Escort+Transport in orbit, passive colony with civilians & military patrol — **0 Flood**). Flood starts **hidden & autonomous on the Ring** (grows only by consumption, launches Space pods when Mass/stage threshold [PH] hits; alerts only after relay/fleet/scouting detection).
+- **Start State (Bug 41 / Build 1.0.14):** Player starts on a clean **Jungle Planet** (HQ/Mine/Reactor, idle Marines, working civilians, Escort+Transport in orbit, passive colony with civilians & military patrol — **0 Flood**). Flood starts **hidden & small/feral on the Ring** (grows slowly ONLY by actual consumption/attacks, stage-gated by **Mass + consumed hosts `[PH]`**, Pure Forms & Space pod launches **Hive+ only `[PH]`**; objective/HUD mask `"Ring"`/`"Flood"`/`"purge"` and unscanned `?%` until detected by relay/fleet/scouting).
 - **Flood Progression:** Starting `floodMass` is **0**. **No idle wave timers** and **no idle Flood Mass gain** — waves launch strictly from consumption and successful Flood attacks.
 - **Pure Forms:** Zero Pure Forms at start; unlocked only after Hive/Coordinated Mass escalation.
 - **Sprites:** 54 original locked silhouettes + 9 buildable UNSC base structures (63 total), displayed uncropped with crisp nearest-neighbor pixel rendering.
@@ -66,7 +66,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > flood_food_bug44_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.13`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.14`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -75,6 +75,6 @@ Include: Build version (`Build 1.0.13`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.13 + Bug 44
+   Build 1.0.14 + Bug 41 pacing + objective leak
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

@@ -143,10 +143,12 @@ class GameSimulationTest {
         sim.startGame()
         val passive = sim.entities.first { it.faction == Faction.PASSIVE && it.kind == EntityKind.PASSIVE_BUILDING }
         val origSprite = passive.spriteId
+        // Isolate target from colony militia patrol so deliberate slow INFEST_CONTACT_RATE (0.08/s [PH]) completes
+        sim.entities.filter { it.faction == Faction.PASSIVE && it.spriteId == com.example.game.sprites.UnitSpriteId.CIV_MILITIA }.forEach { it.alive = false }
         val flood = sim.spawnFloodUnit(EntityKind.FLOOD_INFECTION, passive.x + 12f, passive.y)
         flood.targetEntityId = passive.id
 
-        repeat(100) { sim.tick(0.05f) }
+        repeat(300) { sim.tick(0.05f) } // 15s >= 12.5s deliberate slow INFEST_CONTACT_RATE (0.08/s [PH])
         assertEquals(Faction.FLOOD, passive.faction)
         assertTrue(passive.isInfestedConversion)
         assertEquals(origSprite, passive.spriteId)
@@ -317,14 +319,32 @@ class GameSimulationTest {
         val initialSpaceActors = sim.spaceActors.size
         assertTrue("Starting Escort + Transport + Ring patrol pods should exist", initialSpaceActors >= 4)
 
-        sim.addFloodMassFromEvent(FloodStage.HIVE.massThreshold, "MASS_EVENT")
+        sim.addFloodMassFromEvent(
+            amount = FloodStage.HIVE.massThreshold,
+            reasonTag = "MASS_EVENT",
+            hostsConsumed = FloodStage.HIVE.consumedThreshold,
+        )
         assertEquals(FloodStage.HIVE, sim.floodStage)
-        assertTrue("Flood-held Ring should launch spore/pod on stage event", sim.spaceActors.size > initialSpaceActors)
+        assertEquals("Pod must NOT launch before POD_LAUNCH_MASS_THRESHOLD [PH]", initialSpaceActors, sim.spaceActors.size)
 
-        sim.addFloodMassFromEvent(FloodStage.PROTO_GRAVEMIND.massThreshold - FloodStage.HIVE.massThreshold, "MASS_EVENT")
+        sim.addFloodMassFromEvent(
+            amount = PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD - FloodStage.HIVE.massThreshold,
+            reasonTag = "POD_MASS",
+        )
+        assertTrue("Hive+ Ring should launch spore/pod once pod threshold [PH] is met", sim.spaceActors.size > initialSpaceActors)
+
+        sim.addFloodMassFromEvent(
+            amount = (FloodStage.PROTO_GRAVEMIND.massThreshold - sim.totalMassEarned).coerceAtLeast(1),
+            reasonTag = "MASS_EVENT",
+            hostsConsumed = FloodStage.PROTO_GRAVEMIND.consumedThreshold - sim.consumedHostCount,
+        )
         assertEquals(FloodStage.PROTO_GRAVEMIND, sim.floodStage)
 
-        sim.addFloodMassFromEvent(FloodStage.COORDINATED.massThreshold - FloodStage.PROTO_GRAVEMIND.massThreshold, "MASS_EVENT")
+        sim.addFloodMassFromEvent(
+            amount = (FloodStage.COORDINATED.massThreshold - sim.totalMassEarned).coerceAtLeast(1),
+            reasonTag = "MASS_EVENT",
+            hostsConsumed = FloodStage.COORDINATED.consumedThreshold - sim.consumedHostCount,
+        )
         assertEquals(FloodStage.COORDINATED, sim.floodStage)
     }
 
@@ -335,8 +355,12 @@ class GameSimulationTest {
         // BUILD 1.0.5 LOCKED RULE: ZERO Pure Forms in starting Nest guards!
         assertEquals(0, sim.entities.count { it.kind == EntityKind.FLOOD_PURE_FORM })
 
-        // Spawn/unlock after Hive stage Mass
-        sim.addFloodMassFromEvent(FloodStage.HIVE.massThreshold, "MASS_EVENT")
+        // Spawn/unlock after Hive stage Mass AND consumed-host gate [PH]
+        sim.addFloodMassFromEvent(
+            amount = FloodStage.HIVE.massThreshold,
+            reasonTag = "MASS_EVENT",
+            hostsConsumed = FloodStage.HIVE.consumedThreshold,
+        )
         assertEquals(FloodStage.HIVE, sim.floodStage)
         val pure = sim.entities.firstOrNull { it.kind == EntityKind.FLOOD_PURE_FORM }
             ?: sim.spawnFloodUnit(EntityKind.FLOOD_PURE_FORM, sim.nestPos.first, sim.nestPos.second)
@@ -431,8 +455,8 @@ class GameSimulationTest {
         sim.travelToLocation(SpaceCatalog.ID_RING)
         val nest = sim.entities.first { it.isFloodNest }
 
-        // Confirm 11 Feral guards with ZERO Pure Forms at start (LOCKED rule!)
-        assertEquals(11, sim.entities.count { it.isFloodBody })
+        // Build 1.0.14: small feral Ring nest garrison (5 guards [PH]) with ZERO Pure Forms at start (LOCKED rule!)
+        assertEquals(5, sim.entities.count { it.isFloodBody })
         assertEquals(0, sim.entities.count { it.kind == EntityKind.FLOOD_PURE_FORM })
         assertTrue(sim.entities.any { it.kind == EntityKind.FLOOD_CARRIER })
 
