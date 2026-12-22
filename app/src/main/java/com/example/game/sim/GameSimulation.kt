@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.10).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.11).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -187,8 +187,8 @@ class GameSimulation(
         spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2260f, 940f) // Outpost risk zone — untouched at start
         spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 2280f, 980f)
 
-        // 3. HARDER Feral Flood Nest Stronghold — NE (~1541u wrapped distance from Player SW on 3200x3200!)
-        // Build 1.0.5 LOCKED RULE: ZERO Pure Forms at start — Pure Forms unlock ONLY after Hive/Coordinated Mass!
+        // 3. HARDER Feral Flood Nest Stronghold — NE (~3072u Euclidean distance from Player SW on 3200x3200 Box Arena!)
+        // LOCKED RULE: ZERO Pure Forms at start — Pure Forms unlock ONLY after Hive/Coordinated Mass!
         nestPos = 2688f to 512f
         spawnFloodNest(nestPos.first, nestPos.second)
         val guards = listOf(
@@ -1276,7 +1276,7 @@ class GameSimulation(
             }
         }
 
-        // 3. Free-steering wrapped toroidal navigation for ALL Space actors (Move, Attack, Hold, Patrol, Escort, Dock)
+        // 3. Free-steering wrapped Space navigation for ALL Space actors (Move, Attack, Hold, Patrol, Escort, Dock)
         val finished = mutableListOf<SpaceActor>()
         for (actor in spaceActors) {
             if (!actor.alive) {

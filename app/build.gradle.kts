@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.floodfood.kxvmzq"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1010
-    versionName = "1.0.10"
+    versionCode = 1011
+    versionName = "1.0.11"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

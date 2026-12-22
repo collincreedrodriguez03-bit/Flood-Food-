@@ -396,7 +396,7 @@ enum class UnitSpriteId(
         slice1Playable = true,
     ),
 
-    // --- UNSC BUILDABLE BASE STRUCTURES [SLICE 2A] (9) ---
+    // --- UNSC BUILDABLE BASE STRUCTURES (9) ---
     BASE_HQ(
         "HQ",
         80, 80,

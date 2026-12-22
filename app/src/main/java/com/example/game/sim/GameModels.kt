@@ -72,7 +72,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.10"
+    const val BUILD_VERSION = "Build 1.0.11"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -359,7 +359,7 @@ data class SimSnapshot(
     val hqPos: Pair<Float, Float>,
     val colonyPos: Pair<Float, Float>,
     val nestPos: Pair<Float, Float>,
-    // Build 1.0.5 additions: stage evolution, horror corruption, 4-destination Space layer & Infestation Thirds
+    // Stage evolution, horror corruption, 4-destination Space layer & Infestation Thirds
     val floodStage: FloodStage,
     val totalMassEarned: Int,
     val corruptionPatches: List<CorruptionPatch>,
@@ -371,7 +371,7 @@ data class SimSnapshot(
     val totalGlobalFloodNests: Int,
     val globalInfestationPercent: Int,
     val infestationThird: InfestationThird,
-    // Build 1.0.9 unified control groups & orbital support cooldown
+    // Unified control groups & orbital support cooldown
     val group1Count: Int = 0,
     val group2Count: Int = 0,
     val orbitalSupportReady: Boolean = false,

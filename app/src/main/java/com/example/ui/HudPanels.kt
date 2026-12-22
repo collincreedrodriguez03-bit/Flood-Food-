@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -110,12 +113,16 @@ fun BuildMenuStrip(
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .widthIn(min = 96.dp)
+                            .heightIn(min = 48.dp)
                             .border(
-                                1.dp,
-                                if (affordable) PanelBorder else AlertRed.copy(alpha = 0.6f),
+                                if (affordable) 1.dp else 1.5.dp,
+                                if (affordable) PanelBorder else AlertRed.copy(alpha = 0.75f),
                                 MaterialTheme.shapes.small,
                             )
-                            .clickable { onSelectBuilding(bt) }
+                            .clickable(onClickLabel = "Place ${bt.displayName}") { onSelectBuilding(bt) }
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${bt.displayName}, Supply ${bt.supplyCost}, Credits ${bt.creditCost}, ${if (affordable) "affordable" else "insufficient resources"}"
+                            }
                             .padding(6.dp)
                             .testTag("build_opt_${bt.name.lowercase()}"),
                     ) {
@@ -123,7 +130,7 @@ fun BuildMenuStrip(
                             PixelIconPreview(spriteId = bt.spriteId, sizeDp = 34)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = bt.displayName,
+                                text = (if (affordable) "" else "! ") + bt.displayName,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (affordable) MaterialTheme.colorScheme.onSurface else AlertRed,
                                 maxLines = 1,
@@ -173,7 +180,7 @@ fun BuildGhostBar(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = if (ghost.valid) "Drag/tap tile · VALID" else (ghost.reason ?: "INVALID TILE"),
+                    text = if (ghost.valid) "✓ VALID tile · Drag/tap" else ("✕ " + (ghost.reason ?: "INVALID TILE")),
                     style = MaterialTheme.typography.labelSmall,
                     color = accent,
                     maxLines = 1,
@@ -269,14 +276,19 @@ fun SelectedBuildingPanel(
                             color = if (ok) Color(0xFF212B20) else Color(0xFF251B1A),
                             shape = MaterialTheme.shapes.extraSmall,
                             modifier = Modifier
-                                .border(1.dp, if (ok) UnscOliveBright.copy(alpha = 0.55f) else AlertRed.copy(alpha = 0.5f), MaterialTheme.shapes.extraSmall)
-                                .clickable { onQueueUnit(info.entityId, spec) }
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 60.dp)
+                                .border(1.dp, if (ok) UnscOliveBright.copy(alpha = 0.65f) else AlertRed.copy(alpha = 0.65f), MaterialTheme.shapes.extraSmall)
+                                .clickable(onClickLabel = "Queue ${spec.label}") { onQueueUnit(info.entityId, spec) }
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "Queue ${spec.label}, Supply ${spec.supplyCost}, Credits ${spec.creditCost}, ${if (ok) "ready" else "insufficient resources"}"
+                                }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                                 .testTag("queue_btn_${spec.spriteId.name.lowercase()}"),
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 PixelIconPreview(spriteId = spec.spriteId, sizeDp = 28)
-                                Text(spec.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                Text((if (ok) "" else "! ") + spec.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                                 Text(
                                     "S${spec.supplyCost}" + if (spec.creditCost > 0) " C${spec.creditCost}" else "",
                                     style = MaterialTheme.typography.labelSmall,
@@ -330,11 +342,15 @@ fun SelectedBuildingPanel(
                                     color = PanelDark,
                                     shape = MaterialTheme.shapes.extraSmall,
                                     modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .widthIn(min = 48.dp)
                                         .border(1.dp, PanelBorder, MaterialTheme.shapes.extraSmall)
-                                        .clickable { onCancelQueueItem(info.entityId, item.id) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        .clickable(onClickLabel = "Cancel ${item.spec.label}") { onCancelQueueItem(info.entityId, item.id) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
                                 ) {
-                                    Text("${item.spec.label} ✕", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("${item.spec.label} ✕", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    }
                                 }
                             }
                         }
@@ -364,7 +380,8 @@ private fun PixelIconPreview(spriteId: UnitSpriteId, sizeDp: Int) {
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
-            .background(Color(0xFF141914)),
+            .background(Color(0xFF141914))
+            .semantics { contentDescription = "${spriteId.displayName} icon" },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(sizeDp.dp)) {

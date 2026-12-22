@@ -3,7 +3,7 @@ package com.example.game.sprites
 import com.example.game.sprites.SpritePalettes as P
 
 /**
- * Crisp top-down pixel sprites for the 9 buildable UNSC base structures [SLICE 2A].
+ * Crisp top-down pixel sprites for the 9 buildable UNSC base structures.
  * Distinct military olive/steel/amber language vs. civilian tan/blue passive structures.
  */
 object UnscBaseSpritePainter {

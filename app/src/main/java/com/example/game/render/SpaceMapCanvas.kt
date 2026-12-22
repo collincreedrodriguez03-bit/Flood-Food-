@@ -49,7 +49,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * BUILD 1.0.5 full-screen flat top-down wrapped Space map:
+ * Full-screen flat top-down wrapped Space map:
  * - ONLY 4 spread-out destinations: Frozen, Desert, Jungle (start), Ring (starts NOT consumed).
  * - Crisp canonical ship sprites (FilterQuality.None), orbital defense rings,
  *   real Space Battle tracers/bursts/HP bars, and animated Infestation Third backdrop extensions.

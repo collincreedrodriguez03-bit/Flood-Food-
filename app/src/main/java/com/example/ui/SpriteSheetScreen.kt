@@ -342,7 +342,7 @@ private fun SpritePreviewCard(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "${sprite.widthPx}×${sprite.heightPx}" + if (sprite.slice1Playable) " • S1" else "",
+                    text = "${sprite.widthPx}×${sprite.heightPx}" + if (sprite.slice1Playable) " • LIVE" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (sprite.slice1Playable) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

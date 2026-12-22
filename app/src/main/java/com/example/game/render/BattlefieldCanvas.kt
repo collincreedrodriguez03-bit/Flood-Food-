@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.game.CameraState
 import com.example.game.sim.ArenaMath
 import com.example.game.sim.BuildGhostState
@@ -72,7 +74,7 @@ import kotlin.random.Random
 private data class TreeCluster(val x: Float, val y: Float, val r: Float, val shade: Int)
 
 /**
- * Build 1.0.10 flat top-down crisp pixel Canvas renderer for the non-wrapping Planet/Ring Box Arena,
+ * Build 1.0.11 flat top-down crisp pixel Canvas renderer for the non-wrapping Planet/Ring Box Arena,
  * FilterQuality.None sprites, dirt colony roads, marsh ponds, forest clusters,
  * horror Flood biomass corruption (tendrils, flesh growths, toxic glow, spore fog),
  * diegetic structure labels, build ghost, rally/patrol/escort lines, production & staff pips.
@@ -799,7 +801,7 @@ private fun DrawScope.drawEntity(
 const val MINIMAP_SIZE_DP = 148
 
 /**
- * Pure helper for Build 1.0.10 Bug 17 tests: computes clamped camera viewport box on the minimap.
+ * Pure helper for Bug 17 tests: computes clamped camera viewport box on the minimap.
  */
 fun computeMinimapViewportSize(mapSizePx: Float, zoom: Float): Float {
     val safeZoom = zoom.coerceAtLeast(0.5f)
@@ -823,7 +825,8 @@ fun TacticalMinimap(
             .width(MINIMAP_SIZE_DP.dp)
             .background(Color(0xEE101410), MaterialTheme.shapes.small)
             .border(1.5.dp, Color(0xFF4A5648), MaterialTheme.shapes.small)
-            .padding(3.dp),
+            .padding(3.dp)
+            .semantics { contentDescription = "Tactical Box Arena minimap. Tap anywhere to jump camera. Square is HQ, diamond is Colony, ringed beacon is Flood Nest." },
     ) {
         Box(
             modifier = Modifier

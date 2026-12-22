@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +27,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
@@ -48,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.game.render.SpaceMapCanvas
@@ -93,6 +98,7 @@ fun SpaceOverlayHud(
     onReinforceDefense: (String) -> Unit = {},
     onStartSetRally: () -> Unit = {},
     onRollCargo: () -> Unit,
+    onOpenInfestationHelp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val selected = space.locations.firstOrNull { it.id == space.selectedLocationId }
@@ -137,9 +143,16 @@ fun SpaceOverlayHud(
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
+                        Icon(
+                            if (showInfoCard) Icons.Filled.Check else Icons.Filled.RocketLaunch,
+                            contentDescription = null,
+                            modifier = Modifier.width(16.dp).height(16.dp),
+                        )
                     },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("space_info_toggle"),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { stateDescription = if (showInfoCard) "Expanded" else "Collapsed" }
+                        .testTag("space_info_toggle"),
                 )
 
             AnimatedVisibility(visible = showInfoCard) {
@@ -147,6 +160,7 @@ fun SpaceOverlayHud(
                     InfestationThirdsMeter(
                         percent = space.globalInfestationPercent,
                         third = space.infestationThird,
+                        onClick = onOpenInfestationHelp,
                         modifier = Modifier.widthIn(min = 210.dp, max = 265.dp),
                     )
                     if (space.alerts.isNotEmpty()) {
@@ -211,9 +225,16 @@ fun SpaceOverlayHud(
                     )
                 },
                 leadingIcon = {
-                    Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
+                    Icon(
+                        if (showDestPanel) Icons.Filled.Check else Icons.Filled.Public,
+                        contentDescription = null,
+                        modifier = Modifier.width(16.dp).height(16.dp),
+                    )
                 },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("space_worlds_toggle"),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { stateDescription = if (showDestPanel) "Expanded" else "Collapsed" }
+                    .testTag("space_worlds_toggle"),
             )
 
             AnimatedVisibility(visible = showDestPanel && selected != null) {
@@ -259,7 +280,7 @@ fun SpaceOverlayHud(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "Inf ${selected.infestationPercent}% · Bodies ${selected.floodBodies} · Nests ${selected.floodNests}",
+                                text = "World Inf ${selected.infestationPercent}% (Global ${space.globalInfestationPercent}%) · Bodies ${selected.floodBodies} · Nests ${selected.floodNests}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (selected.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurface,
                             )
@@ -347,6 +368,7 @@ fun InfestationThirdsMeter(
     percent: Int,
     third: InfestationThird,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val infTransition = rememberInfiniteTransition(label = "inf_third_pulse")
     val pulseAlpha by infTransition.animateFloat(
@@ -369,26 +391,46 @@ fun InfestationThirdsMeter(
         InfestationThird.HIVE_PODS -> AlertAmber
         InfestationThird.FLOOD_WORLD -> AlertRed
     }
+    val clickMod = if (onClick != null) {
+        Modifier
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = "Explain infestation metrics", onClick = onClick)
+    } else Modifier
 
     Surface(
         color = HudScrimStrong,
         shape = MaterialTheme.shapes.extraSmall,
         modifier = modifier
-            .border(1.dp, accent.copy(alpha = pulseAlpha), MaterialTheme.shapes.extraSmall)
+            .then(clickMod)
+            .border(1.5.dp, accent.copy(alpha = pulseAlpha), MaterialTheme.shapes.extraSmall)
+            .semantics(mergeDescendants = true) {
+                stateDescription = "Global infestation $percent percent, stage ${third.label}, range ${third.rangeLabel}"
+            }
             .testTag("global_infestation_thirds_meter"),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "GLOBAL INF $percent% · ${third.label.uppercase()}",
+                    text = "GLOBAL $percent% · ▸${third.label.uppercase()}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = accent,
+                    maxLines = 1,
                 )
-                Text(
-                    text = third.rangeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = third.rangeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (onClick != null) {
+                        Icon(
+                            Icons.Filled.Info,
+                            contentDescription = "Explain infestation metrics",
+                            tint = accent,
+                            modifier = Modifier.width(13.dp).height(13.dp),
+                        )
+                    }
+                }
             }
             Row(modifier = Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val p = percent.coerceIn(0, 100)
@@ -400,7 +442,7 @@ fun InfestationThirdsMeter(
                 ThirdSegment(seg3, FloodToxic.copy(alpha = if (third == InfestationThird.FLOOD_WORLD) pulseAlpha else 0.85f), Modifier.weight(1f))
             }
             Text(
-                text = third.behaviorNote,
+                text = third.behaviorNote + if (onClick != null) " · Tap for info" else "",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.10` (`versionName = "1.0.10"`, `versionCode = 1010`)
+**Current Version:** `Build 1.0.11` (`versionName = "1.0.11"`, `versionCode = 1011`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -25,8 +25,9 @@ Planet and Space share unified RTS controls; only the layer and unit types diffe
 - **Strategic Destinations:** 4 spread-out destinations only — **Frozen**, **Desert**, **Jungle** planets + **Ring Installation**. Ship travel/landing uses a 2-second fade transition.
 
 ### HUD & Accessibility
-- **Slim Top Bar:** Resources (`SUP`, `PWR`, `CIV`, `CR*`, `INF`, `ARMY`/`FLEET`), **LOG** toggle (closed by default), **SPACE/PLANET** switch, Settings, Pause.
-- **Touch Targets:** Primary dock and contextual command chips enforce a minimum **48.dp** touch target with icon + readable label across both Planet and Space.
+- **Slim Top Bar:** Resources (`SUP`, `PWR`, `CIV`, `CR*`, `GLB`, `LOC`, `ARMY`/`FLEET`), **LOG** toggle (closed by default), **SPACE/PLANET** switch, Settings, Pause.
+- **Infestation Clarity:** **Global %** (mean across all 4 worlds), **Local %** (active sector), **Flood Mass** (wave trigger pool earned strictly from consumption/hits), and **Stage Third** (`0–33%` Feral · `34–66%` Hive / Pods · `67–100%` Flood Planet) are labeled separately. Tap the `GLB` / `LOC` pills or the infestation meter for a live breakdown popup, and see **How to Play**.
+- **Accessibility:** Minimum **48.dp** touch targets on primary dock, contextual commands, filter chips, build cards, and corner toggles; icon + label + border/check selected indicators (never color-only); content descriptions on icons, previews, and minimap.
 - **Developer Mode (Default OFF):** Coordinates, touch points, arena grid, FPS readout, and raw `[TAG]`/timestamp event-log annotations are hidden behind **Settings → Developer Mode**.
 
 ## Locked Rules Summary
@@ -57,6 +58,6 @@ Run from the repository root:
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.10 + Bugs 3,16,17,19 + cleanup
+   Build 1.0.11 + Bugs 21,24,34,8
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

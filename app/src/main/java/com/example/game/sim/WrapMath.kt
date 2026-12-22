@@ -5,7 +5,7 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 
 /**
- * Toroidal edge-to-opposite wrap utilities for flat top-down maps.
+ * Toroidal edge-to-opposite wrap utilities for the Space strategic layer ONLY (Planet/Ring use [ArenaMath] Box Arena).
  */
 object WrapMath {
     fun wrap(value: Float, max: Float): Float {

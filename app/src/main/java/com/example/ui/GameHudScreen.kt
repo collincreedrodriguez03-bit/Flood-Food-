@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Explore
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
@@ -61,11 +64,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,6 +173,7 @@ fun GameHudScreen(
         InfestationThird.HIVE_PODS -> AlertAmber
         InfestationThird.FLOOD_WORLD -> AlertRed
     }
+    var showInfestationHelp by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize().background(VoidSlate)) {
         // --- Layer 0: Full-bleed Planet Box Arena OR Wrapped 4-World Space Map ---
@@ -203,6 +215,7 @@ fun GameHudScreen(
                 onReinforceDefense = onReinforceDefense,
                 onStartSetRally = onStartSetSpaceRally,
                 onRollCargo = onRollCargo,
+                onOpenInfestationHelp = { showInfestationHelp = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -254,19 +267,36 @@ fun GameHudScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LogisticsPill("SUP", "${snap.supply}", AlertAmber)
+                        LogisticsPill("SUP", "${snap.supply}", AlertAmber, a11yLabel = "Supply ${snap.supply}")
                         LogisticsPill(
                             "PWR",
                             "${snap.powerUsed}/${snap.powerProduced}",
                             if (snap.powerUsed <= snap.powerProduced) PassiveBlue else AlertRed,
+                            a11yLabel = "Power used ${snap.powerUsed} of ${snap.powerProduced}",
                         )
-                        LogisticsPill("CIV", "${snap.unscCivilians}/${snap.civilianCap}", UnscOliveBright)
-                        LogisticsPill("CR*", "${snap.credits}", AlertAmber)
-                        LogisticsPill("INF", "${snap.globalInfestationPercent}%", infColor)
+                        LogisticsPill("CIV", "${snap.unscCivilians}/${snap.civilianCap}", UnscOliveBright, a11yLabel = "Civilians ${snap.unscCivilians} of ${snap.civilianCap}")
+                        LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}")
+                        LogisticsPill(
+                            "GLB",
+                            "${snap.globalInfestationPercent}%",
+                            infColor,
+                            onClick = { showInfestationHelp = true },
+                            a11yLabel = "Global infestation ${snap.globalInfestationPercent} percent, stage ${snap.infestationThird.label}. Tap to explain.",
+                            testTag = "hud_global_inf_pill",
+                        )
+                        LogisticsPill(
+                            "LOC",
+                            "${snap.infestationPercent}%",
+                            if (snap.infestationPercent > 0) FloodToxic else UnscOliveBright,
+                            onClick = { showInfestationHelp = true },
+                            a11yLabel = "Local ${snap.activeSectorName} infestation ${snap.infestationPercent} percent. Tap to explain.",
+                            testTag = "hud_local_inf_pill",
+                        )
                         LogisticsPill(
                             if (inSpace) "FLEET" else "ARMY",
                             if (inSpace) "${snap.spaceState.playerSpaceVehicles}" else "${snap.unscArmyCount}",
                             UnscOliveBright,
+                            a11yLabel = if (inSpace) "Fleet ships ${snap.spaceState.playerSpaceVehicles}" else "Army units ${snap.unscArmyCount}",
                         )
                     }
                 }
@@ -352,9 +382,16 @@ fun GameHudScreen(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                if (state.showObjectiveCard) Icons.Filled.Check else Icons.Filled.Flag,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
                         },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("hud_objective_toggle"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { stateDescription = if (state.showObjectiveCard) "Expanded" else "Collapsed" }
+                            .testTag("hud_objective_toggle"),
                     )
 
                     AnimatedVisibility(visible = state.showObjectiveCard) {
@@ -396,11 +433,18 @@ fun GameHudScreen(
                                         color = AlertAmber,
                                         maxLines = 1,
                                     )
+                                    Text(
+                                        text = "Local ${snap.activeSectorName}: ${snap.infestationPercent}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (snap.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                             InfestationThirdsMeter(
                                 percent = snap.globalInfestationPercent,
                                 third = snap.infestationThird,
+                                onClick = { showInfestationHelp = true },
                                 modifier = Modifier.widthIn(min = 188.dp, max = 235.dp),
                             )
                         }
@@ -441,8 +485,17 @@ fun GameHudScreen(
                     selected = state.showMinimap,
                     onClick = onToggleMinimap,
                     label = { Text("MAP", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("hud_minimap_toggle"),
+                    leadingIcon = {
+                        Icon(
+                            if (state.showMinimap) Icons.Filled.Check else Icons.Filled.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { stateDescription = if (state.showMinimap) "Expanded" else "Collapsed" }
+                        .testTag("hud_minimap_toggle"),
                 )
 
                 AnimatedVisibility(visible = state.showMinimap) {
@@ -868,10 +921,85 @@ fun GameHudScreen(
                 }
             }
         }
+        // --- Infestation Metrics Breakdown Dialog (BUG 8) ---
+        if (showInfestationHelp) {
+            InfestationHelpDialog(
+                snapshot = snap,
+                onDismiss = { showInfestationHelp = false },
+            )
+        }
     }
 }
 
 const val DOCK_MIN_TOUCH_DP = 48
+
+@Composable
+private fun InfestationHelpDialog(
+    snapshot: com.example.game.sim.SimSnapshot,
+    onDismiss: () -> Unit,
+) {
+    val worldBreakdown = snapshot.spaceState.locations.joinToString(" · ") { "${it.name.substringBefore(" ")} ${it.infestationPercent}%" }
+    val selectedWorld = snapshot.spaceState.locations.firstOrNull { it.id == snapshot.spaceState.selectedLocationId }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA070A08))
+            .clickable(onClickLabel = "Close infestation info", onClick = onDismiss)
+            .testTag("infestation_help_overlay"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = PanelDark,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .widthIn(min = 290.dp, max = 460.dp)
+                .border(1.5.dp, MetalBorder, MaterialTheme.shapes.medium)
+                .clickable(enabled = false) {}
+                .testTag("infestation_help_dialog"),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Info, contentDescription = null, tint = UnscOliveBright)
+                        Text(
+                            text = "INFESTATION METRICS",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = UnscOliveBright,
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("infestation_help_close")) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close infestation info", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                EndStatRow("Global % (4-world avg)", "${snapshot.globalInfestationPercent}%", UnscOliveBright)
+                Text(worldBreakdown, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                EndStatRow("Local % (${snapshot.activeSectorName})", "${snapshot.infestationPercent}%", if (snapshot.infestationPercent > 0) FloodToxic else PassiveBlue)
+                if (selectedWorld != null && selectedWorld.id != snapshot.spaceState.activeLocationId) {
+                    EndStatRow("Selected World (${selectedWorld.name})", "${selectedWorld.infestationPercent}%", FloodToxic)
+                }
+                EndStatRow("Flood Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
+                EndStatRow("Stage Third (from Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
+                Text(
+                    text = "• Global % averages all 4 worlds.\n• Local % counts converted passive assets in the active sector only.\n• Flood Mass grows ONLY from consumption & successful attacks — never from time.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("infestation_help_done"),
+                    colors = ButtonDefaults.buttonColors(containerColor = UnscOliveBright, contentColor = VoidSlate),
+                ) {
+                    Text("GOT IT", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun DockActionChip(
@@ -896,21 +1024,59 @@ private fun DockActionChip(
         },
         leadingIcon = {
             Icon(
-                imageVector = icon,
+                imageVector = if (selected) Icons.Filled.Check else icon,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
+            )
+        },
+        border = if (selected) {
+            androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                enabled = enabled,
+                selected = true,
+                selectedBorderColor = UnscOliveBright,
+                selectedBorderWidth = 2.dp,
+            )
+        } else {
+            androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                enabled = enabled,
+                selected = false,
             )
         },
         modifier = Modifier
             .heightIn(min = DOCK_MIN_TOUCH_DP.dp)
             .widthIn(min = 56.dp)
+            .semantics {
+                this.selected = selected
+                stateDescription = if (selected) "Selected" else "Not selected"
+            }
             .testTag(testTag),
     )
 }
 
 @Composable
-private fun LogisticsPill(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun LogisticsPill(
+    label: String,
+    value: String,
+    color: Color,
+    onClick: (() -> Unit)? = null,
+    a11yLabel: String = "$label $value",
+    testTag: String? = null,
+) {
+    var mod: Modifier = Modifier.semantics(mergeDescendants = true) {
+        contentDescription = a11yLabel
+    }
+    if (testTag != null) mod = mod.testTag(testTag)
+    if (onClick != null) {
+        mod = mod
+            .heightIn(min = DOCK_MIN_TOUCH_DP.dp)
+            .clickable(onClickLabel = "Explain infestation metrics", onClick = onClick)
+            .padding(horizontal = 4.dp)
+    }
+    Column(
+        modifier = mod,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
         Text(value, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = color, maxLines = 1, softWrap = false)
     }

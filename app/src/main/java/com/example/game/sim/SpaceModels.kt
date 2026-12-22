@@ -4,8 +4,8 @@ import com.example.game.sprites.UnitSpriteId
 import kotlin.random.Random
 
 /**
- * BUILD 1.0.5 — LOCKED Space biomes: ONLY Frozen, Desert, Jungle planets + Ring.
- * No ocean or lava. One destination per planet/Ring (4 total, spread out, wrapped space).
+ * LOCKED Space biomes: ONLY Frozen, Desert, Jungle planets + Ring.
+ * No ocean or lava. One destination per planet/Ring (4 total, spread out, wrapped Space).
  */
 enum class LocationBiome(val label: String) {
     FROZEN("Frozen"),
@@ -84,7 +84,7 @@ data class StrategicLocation(
     // Base capacity + tradeoff note per destination [PLACEHOLDER]
     val maxBaseLabel: String = "Max Base +1",
     val tradeoffNote: String = "Balanced colony terrain",
-    // Build 1.0.9 orbital fleet rally pin (wrapped space coordinates)
+    // Orbital fleet rally pin (wrapped Space coordinates)
     var rallyX: Float = WrapMath.wrap(x + 95f, SpaceCatalog.SPACE_WIDTH),
     var rallyY: Float = WrapMath.wrap(y - 60f, SpaceCatalog.SPACE_HEIGHT),
 ) {
@@ -115,7 +115,7 @@ data class SpaceActor(
     var attackCooldown: Float = 0f,
     var angleDeg: Float = 0f,
     var alive: Boolean = true,
-    // Build 1.0.9 unified RTS Space controls (free wrapped movement + orders + groups)
+    // Unified RTS Space controls (free wrapped movement + orders + groups)
     var orderType: SpaceOrderType = SpaceOrderType.IDLE,
     var targetX: Float = x,
     var targetY: Float = y,
@@ -190,7 +190,7 @@ data class SpaceSimSnapshot(
     val globalInfestationPercent: Int,
     val infestationThird: InfestationThird,
     val spaceBattleActive: Boolean,
-    // Build 1.0.9 unified selection & control group summaries
+    // Unified selection & control group summaries
     val selectedSpaceCount: Int = 0,
     val selectedSpaceSummary: String? = null,
     val selectedSpaceActorId: Int? = null,
@@ -210,7 +210,7 @@ object SpaceCatalog {
     const val ID_RING = "halo_ring"
 
     /**
-     * BUILD 1.0.8 LOCKED Space layout (WRAPPED Space ONLY):
+     * LOCKED Space layout (WRAPPED Space ONLY):
      * ONLY 4 destinations spread far apart diagonally (>= 611u wrapped distance between every pair,
      * zero clustering, zero edge cutoff). Ring starts NOT consumed (< 100%).
      */

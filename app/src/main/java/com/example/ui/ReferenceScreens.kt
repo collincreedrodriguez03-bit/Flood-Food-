@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -146,7 +152,16 @@ fun HowToPlayScreen(
                     "Planet / Ring surface maps are bounded BOX ARENAS with visible walls — units, camera, and orders stop at boundaries (NO planet wrap).",
                     "Wrapped map applies ONLY to the 4-world Space layer: Frozen Planet, Desert Planet, Jungle Planet (start), and Ring (starts NOT consumed).",
                     "Space View is ALWAYS viewable regardless of having space vehicles. Controlling ships requires building fleet at Airpad.",
-                    "Ship travel / landing uses a 2-second fade transition. Global Infestation % shows thirds: 0–33 Feral, 34–66 Hive/Pods, 67–100 Flood Planet.",
+                    "Ship travel / landing uses a 2-second fade transition. Tap the GLB/LOC HUD pills or infestation meter anytime for a live breakdown.",
+                ))
+            }
+            item {
+                GuideCard("INFESTATION METRICS EXPLAINED", FloodToxic, listOf(
+                    "GLOBAL % (GLB): Average infestation across all 4 worlds (e.g. Frozen 0% + Desert 0% + Jungle 0% + Ring 28% = 7% Global at start).",
+                    "LOCAL % (LOC): Converted/infested passive buildings & vehicles inside the currently viewed sector only (Jungle starts 0%).",
+                    "WORLD % (Space card): Infestation of the selected destination in Space (Ring starts 28% — NOT consumed).",
+                    "FLOOD MASS: Earned strictly from consumption & successful Flood attacks. Launches a wave at 30/30 — never advances from time.",
+                    "STAGE THIRD: Global escalation tier driven by Global %: 0–33% Feral · 34–66% Hive / Pods · 67–100% Flood Planet.",
                 ))
             }
             item {
@@ -161,12 +176,11 @@ fun HowToPlayScreen(
 }
 
 /**
- * Filterable Unit Index covering all 54 locked roster sprites + 9 base buildings.
- * Build 1.0.8 Bug 36 Fix:
+ * Unit Index covering all 54 locked roster sprites + 9 base buildings:
  * - Fixed-size 68dp clipped thumbnail box with aspect-preserved centered full sprites (no crop, crisp pixels).
  * - Fixed 84dp opaque row height preventing overlap/ghosting during fast scrolling.
  * - Non-overlapping name, role/size badge, and stats rows.
- * - All 5 filter chips (All, UNSC, Base, Passive, Flood) clearly visible and horizontally scrollable.
+ * - All 5 filter chips (All, UNSC, Base, Passive, Flood) are >= 48dp with check icon + border when selected.
  */
 @Composable
 fun UnitIndexScreen(
@@ -220,8 +234,9 @@ fun UnitIndexScreen(
                     "PASSIVE" to "Passive (27)",
                     "FLOOD" to "Flood (8)",
                 ).forEach { (key, label) ->
+                    val isSelected = filter == key
                     FilterChip(
-                        selected = filter == key,
+                        selected = isSelected,
                         onClick = { filter = key },
                         label = {
                             Text(
@@ -231,7 +246,19 @@ fun UnitIndexScreen(
                                 softWrap = false,
                             )
                         },
-                        modifier = Modifier.testTag("unit_filter_${key.lowercase()}"),
+                        leadingIcon = if (isSelected) {
+                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null,
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            selectedBorderColor = UnscOliveBright,
+                            selectedBorderWidth = 2.dp,
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { selected = isSelected }
+                            .testTag("unit_filter_${key.lowercase()}"),
                     )
                 }
             }
@@ -300,7 +327,8 @@ private fun UnitIndexRow(sprite: UnitSpriteId) {
                     .size(68.dp)
                     .background(Color(0xFF151B14), MaterialTheme.shapes.extraSmall)
                     .border(1.dp, accent.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall)
-                    .clipToBounds(),
+                    .clipToBounds()
+                    .semantics { contentDescription = "${sprite.displayName} sprite preview" },
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(

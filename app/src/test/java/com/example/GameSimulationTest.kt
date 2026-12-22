@@ -410,7 +410,7 @@ class GameSimulationTest {
         assertTrue("Orbital strike must damage Ring Flood bodies", sim.strategicLocations.first { it.id == ringId }.floodBodies < bodiesBefore)
     }
 
-    // ---------- Build 1.0.5 Pacing & Anti-Rush Evidence Tests ----------
+    // ---------- Pacing & Anti-Rush Evidence Tests ----------
 
     @Test
     fun `four marines rushing feral nest stronghold fail at 45s and 90s`() {
@@ -418,7 +418,7 @@ class GameSimulationTest {
         sim.startGame()
         val nest = sim.entities.first { it.isFloodNest }
 
-        // Confirm 11 Feral guards with ZERO Pure Forms at start (LOCKED Build 1.0.5 rule!)
+        // Confirm 11 Feral guards with ZERO Pure Forms at start (LOCKED rule!)
         assertEquals(11, sim.entities.count { it.isFloodBody })
         assertEquals(0, sim.entities.count { it.kind == EntityKind.FLOOD_PURE_FORM })
         assertTrue(sim.entities.any { it.kind == EntityKind.FLOOD_CARRIER })
