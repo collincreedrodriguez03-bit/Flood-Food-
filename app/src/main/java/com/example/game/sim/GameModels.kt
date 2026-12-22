@@ -1,0 +1,365 @@
+package com.example.game.sim
+
+import com.example.game.sprites.UnitSpriteId
+
+enum class Faction {
+    UNSC,
+    PASSIVE,
+    FLOOD,
+}
+
+enum class EntityKind {
+    MARINE_SQUAD,
+    UNSC_COMBAT_UNIT, // Produced infantry/ground/air using UnitCatalog stats
+    CIVILIAN,
+    PASSIVE_BUILDING,
+    PASSIVE_VEHICLE,
+    UNSC_BUILDING, // Buildable base structures (HQ, Habitat, Mine, Reactor, Barracks, VehFactory, Airpad, Turret, Wall)
+    FLOOD_INFECTION,
+    FLOOD_COMBAT,
+    FLOOD_CARRIER,
+    FLOOD_PURE_FORM, // Shape-shifts between Stalker, Tank, Ranged
+    FLOOD_JUGGERNAUT, // Coordinated-stage monstrosity
+    FLOOD_NEST,
+}
+
+enum class FloodStage(val label: String, val massThreshold: Int) {
+    FERAL("Feral", 0),
+    HIVE("Hive", 50),
+    PROTO_GRAVEMIND("Proto-Gravemind", 95),
+    COORDINATED("Coordinated", 145),
+}
+
+data class CorruptionPatch(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val intensity: Float, // 0..1 visual dread strength
+    val seed: Int,
+)
+
+enum class OrderType {
+    IDLE,
+    MOVE,
+    ATTACK,
+    CLAIM,
+    HOLD,
+    WORK,
+    STAFF,
+}
+
+enum class GamePhase {
+    MENU,
+    PLAYING,
+    PAUSED,
+    VICTORY,
+    DEFEAT,
+}
+
+enum class InteractionMode {
+    COMMAND, // Tap friendly to select; tap world/enemy/passive to Move/Attack/Claim
+    BOX_SELECT, // Drag marquee rectangle to select multiple units
+    BUILD_GHOST, // Position & confirm/cancel building placement ghost
+    SET_RALLY, // Tap world to place rally point for selected factory/HQ
+}
+
+/**
+ * ALL numeric values here are explicitly PLACEHOLDER for Build 1.0.3 (Slice 2A).
+ * Not locked canon numbers; subject to audit once original PDF is attached.
+ */
+object PlaceholderTuning {
+    const val BUILD_VERSION = "Build 1.0.5"
+
+    // Doubled from Slice 1 (1600x1600) -> 3200x3200 placeholder for max separation
+    const val WORLD_WIDTH = 3200f
+    const val WORLD_HEIGHT = 3200f
+    const val BUILD_GRID_LARGE = 64f
+    const val BUILD_GRID_SMALL = 32f
+
+    // Readable zoom & battlefield visual display scale (sprite sheet stays honest 1:1)
+    const val ZOOM_MIN = 0.50f
+    const val ZOOM_DEFAULT = 1.45f
+    const val ZOOM_MAX = 2.80f
+    const val BATTLEFIELD_MOBILE_DISPLAY_SCALE = 1.32f
+
+    // LOCKED rule: starting Flood Mass MUST be 0 (never triggers a wave before consumption/attack).
+    const val INITIAL_FLOOD_MASS = 0
+
+    // PLACEHOLDER wave Mass threshold (constant — NO wave-number term, NO timer).
+    const val WAVE_MASS_THRESHOLD = 30
+
+    // PLACEHOLDER Mass gains from actual Flood events only
+    const val MASS_GAIN_ON_ATTACK_HIT = 2
+    const val MASS_GAIN_CONSUME_CIVILIAN = 10
+    const val MASS_GAIN_CONSUME_MARINE = 12
+    const val MASS_GAIN_CONSUME_VEHICLE = 16
+    const val MASS_GAIN_CONSUME_BUILDING = 22
+
+    // PLACEHOLDER HP values (Nest HARDENED stronghold: 2-4 Marines CANNOT solo/rush-win in 45s!)
+    const val HP_MARINE_SQUAD = 135f
+    const val HP_CIVILIAN = 45f
+    const val HP_PASSIVE_VEHICLE = 140f
+    const val HP_PASSIVE_BUILDING = 240f
+    const val HP_FLOOD_INFECTION = 38f
+    const val HP_FLOOD_COMBAT = 125f
+    const val HP_FLOOD_CARRIER = 105f
+    const val HP_FLOOD_PURE_STALKER = 175f
+    const val HP_FLOOD_PURE_TANK = 420f
+    const val HP_FLOOD_PURE_RANGED = 155f
+    const val HP_FLOOD_JUGGERNAUT = 760f
+    const val HP_FLOOD_NEST = 3400f
+
+    // PLACEHOLDER movement speeds (world units / sec)
+    const val SPEED_MARINE_SQUAD = 92f
+    const val SPEED_CIVILIAN = 82f
+    const val SPEED_VEHICLE = 74f
+    const val SPEED_FLOOD_INFECTION = 108f
+    const val SPEED_FLOOD_COMBAT = 78f
+    const val SPEED_FLOOD_CARRIER = 52f
+    const val SPEED_FLOOD_PURE_STALKER = 118f
+    const val SPEED_FLOOD_PURE_TANK = 56f
+    const val SPEED_FLOOD_PURE_RANGED = 48f
+    const val SPEED_FLOOD_JUGGERNAUT = 42f
+
+    // Ship travel / landing transition duration (LOCKED: 2-second fade)
+    const val SPACE_TRANSITION_SEC = 2.0f
+
+    // PLACEHOLDER combat / claim / infest radii & timings
+    const val MARINE_RANGE = 175f
+    const val MARINE_DAMAGE = 20f
+    const val MARINE_FIRE_INTERVAL = 0.50f
+
+    const val MILITIA_RANGE = 130f
+    const val MILITIA_DAMAGE = 7f
+    const val MILITIA_FIRE_INTERVAL = 0.80f
+
+    const val TURRET_RANGE = 235f
+    const val TURRET_DAMAGE = 26f
+    const val TURRET_FIRE_INTERVAL = 0.42f
+
+    const val FLOOD_ATTACK_RANGE = 32f
+    const val FLOOD_INFECTION_DMG = 7f
+    const val FLOOD_COMBAT_DMG = 16f
+    const val FLOOD_CARRIER_BURST_DMG = 24f
+    const val FLOOD_PURE_STALKER_DMG = 22f
+    const val FLOOD_PURE_TANK_DMG = 34f
+    const val FLOOD_PURE_RANGED_DMG = 18f
+    const val FLOOD_PURE_RANGED_RANGE = 235f
+    const val FLOOD_JUGGERNAUT_DMG = 48f
+    const val FLOOD_NEST_SPINE_RANGE = 275f
+    const val FLOOD_NEST_SPINE_DMG = 34f
+    const val FLOOD_NEST_SPINE_INTERVAL = 0.58f
+    const val FLOOD_ATTACK_INTERVAL = 0.78f
+    const val FLOOD_AGGRO_RANGE = 265f
+
+    const val CLAIM_RADIUS = 62f
+    const val CLAIM_TIME_SEC = 2.4f // Deliberate capture pacing so player defends claim squads
+    const val INFEST_CONTACT_RATE = 0.28f // per second while actively attacked/infested by Flood
+
+    // PLACEHOLDER starting economy & deliberately SLOW setup pacing (force staffing/expansion choices!)
+    const val INITIAL_SUPPLY = 120f
+    const val INITIAL_CREDITS = 45f
+    const val BASE_CIVILIAN_CAP = 6 // HQ provides 6; each Habitat adds +4
+    const val HABITAT_CIV_BONUS = 4
+    const val MINE_SUPPLY_PER_STAFF_PER_SEC = 1.65f // ~3.3/s w/ 2 staff (~198/min)
+    const val MINE_CREDIT_PER_STAFF_PER_SEC = 0.55f // ~1.1/s w/ 2 staff (~66/min) [PH/PROPOSED]
+    const val MINE_UNSTAFFED_TRICKLE = 0.12f // Staffing matters heavily
+    const val CLAIMED_PASSIVE_SUPPLY_PER_STAFF = 1.40f
+    const val HQ_SUPPLY_TRICKLE = 0.35f // HQ alone will NOT snowball economy
+    const val HQ_CREDIT_TRICKLE = 0.18f
+    const val MAX_PRODUCTION_QUEUE = 5
+}
+
+data class ProductionItem(
+    val id: Int,
+    val spec: ProducibleUnitSpec,
+    var progressSec: Float = 0f,
+) {
+    val progressRatio: Float
+        get() = (progressSec / spec.buildTimeSec.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+}
+
+data class BuildPlacementCheck(
+    val valid: Boolean,
+    val reason: String? = null,
+)
+
+data class BuildGhostState(
+    val buildingType: BuildingType,
+    val worldX: Float,
+    val worldY: Float,
+    val valid: Boolean,
+    val reason: String? = null,
+)
+
+data class SimEntity(
+    val id: Int,
+    var faction: Faction,
+    var kind: EntityKind,
+    var spriteId: UnitSpriteId,
+    var x: Float,
+    var y: Float,
+    var angleDeg: Float = 0f,
+    val radius: Float,
+    var hp: Float,
+    var maxHp: Float,
+    var orderType: OrderType = OrderType.IDLE,
+    var targetX: Float = x,
+    var targetY: Float = y,
+    var targetEntityId: Int? = null,
+    var assignedBuildingId: Int? = null, // for civilians staffing buildings
+    var buildingType: BuildingType? = null, // for UNSC_BUILDING
+    var rallyX: Float = x,
+    var rallyY: Float = y - 84f,
+    var productionQueue: List<ProductionItem> = emptyList(),
+    var selected: Boolean = false,
+    var claimProgress: Float = 0f,
+    var infestationProgress: Float = 0f,
+    var isInfestedConversion: Boolean = false,
+    var attackCooldown: Float = 0f,
+    var shapeShiftCooldown: Float = 0f, // for Pure Form dynamic morphing
+    var hitFlashTimer: Float = 0f,
+    var muzzleFlashTimer: Float = 0f,
+    var velocityX: Float = 0f, // Rusted-Warfare style air momentum
+    var velocityY: Float = 0f,
+    var alive: Boolean = true,
+) {
+    val canPlayerSelect: Boolean
+        get() = alive && faction == Faction.UNSC
+
+    val isMovablePlayerUnit: Boolean
+        get() = alive && faction == Faction.UNSC &&
+            (kind == EntityKind.MARINE_SQUAD ||
+                kind == EntityKind.UNSC_COMBAT_UNIT ||
+                kind == EntityKind.CIVILIAN ||
+                kind == EntityKind.PASSIVE_VEHICLE)
+
+    val isCombatPlayerUnit: Boolean
+        get() = alive && faction == Faction.UNSC &&
+            (kind == EntityKind.MARINE_SQUAD || kind == EntityKind.UNSC_COMBAT_UNIT)
+
+    val isAnyPlayerBuilding: Boolean
+        get() = alive && faction == Faction.UNSC &&
+            (kind == EntityKind.UNSC_BUILDING || kind == EntityKind.PASSIVE_BUILDING)
+
+    val isProducer: Boolean
+        get() = alive && faction == Faction.UNSC && kind == EntityKind.UNSC_BUILDING &&
+            (buildingType == BuildingType.HQ ||
+                buildingType == BuildingType.BARRACKS ||
+                buildingType == BuildingType.VEHICLE_FACTORY ||
+                buildingType == BuildingType.AIRPAD)
+
+    val isFloodBody: Boolean
+        get() = alive && faction == Faction.FLOOD && kind != EntityKind.FLOOD_NEST
+
+    val isFloodNest: Boolean
+        get() = alive && faction == Faction.FLOOD && kind == EntityKind.FLOOD_NEST
+
+    val displayName: String
+        get() = when {
+            isInfestedConversion -> "Infested ${spriteId.displayName}"
+            buildingType != null -> buildingType!!.displayName
+            else -> spriteId.displayName
+        }
+
+    fun isAirUnit(): Boolean = UnitCatalog.specFor(spriteId)?.isAir == true
+}
+
+data class TracerEffect(
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val colorHex: Long,
+    var ttl: Float,
+    val maxTtl: Float,
+)
+
+data class BurstEffect(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val colorHex: Long,
+    var ttl: Float,
+    val maxTtl: Float,
+)
+
+data class SimEventLog(
+    val id: Int,
+    val simTimeSec: Float,
+    val tag: String,
+    val message: String,
+    val isFlood: Boolean = false,
+    val isAlert: Boolean = false,
+)
+
+data class SelectedBuildingInfo(
+    val entityId: Int,
+    val buildingType: BuildingType?,
+    val displayName: String,
+    val hp: Int,
+    val maxHp: Int,
+    val staffCount: Int,
+    val maxStaff: Int,
+    val rallyX: Float,
+    val rallyY: Float,
+    val canProduce: Boolean,
+    val queue: List<ProductionItem>,
+    val options: List<ProducibleUnitSpec>,
+    val powerEfficiencyPercent: Int,
+)
+
+data class SimSnapshot(
+    val phase: GamePhase,
+    val simTimeSec: Float,
+    val worldWidth: Float,
+    val worldHeight: Float,
+    val floodMass: Int,
+    val waveMassThreshold: Int,
+    val wavesLaunched: Int,
+    val infestationPercent: Int,
+    val supply: Int,
+    val credits: Int,
+    val powerProduced: Int,
+    val powerUsed: Int,
+    val powerEfficiency: Float,
+    val unscArmyCount: Int,
+    val unscMarines: Int,
+    val unscCivilians: Int,
+    val civilianCap: Int,
+    val playerBuildings: Int,
+    val claimedVehicles: Int,
+    val neutralPassives: Int,
+    val floodBodies: Int,
+    val floodNests: Int,
+    val infestedEntities: Int,
+    val hasRebuildPath: Boolean,
+    val winConditionMet: Boolean,
+    val loseConditionMet: Boolean,
+    val defeatCheckNote: String,
+    val selectedSummary: String?,
+    val selectedUnitSpriteId: UnitSpriteId?,
+    val selectedUnitHpRatio: Float,
+    val selectedBuilding: SelectedBuildingInfo?,
+    val selectedMovableCount: Int,
+    val entities: List<SimEntity>,
+    val staffCounts: Map<Int, Int>,
+    val tracers: List<TracerEffect>,
+    val bursts: List<BurstEffect>,
+    val events: List<SimEventLog>,
+    val hqPos: Pair<Float, Float>,
+    val colonyPos: Pair<Float, Float>,
+    val nestPos: Pair<Float, Float>,
+    // Build 1.0.5 additions: stage evolution, horror corruption, 4-destination Space layer & Infestation Thirds
+    val floodStage: FloodStage,
+    val totalMassEarned: Int,
+    val corruptionPatches: List<CorruptionPatch>,
+    val activeSectorName: String,
+    val objectiveAlert: String?,
+    val spaceState: SpaceSimSnapshot,
+    val hasSpaceFleet: Boolean,
+    val totalGlobalFloodBodies: Int,
+    val totalGlobalFloodNests: Int,
+    val globalInfestationPercent: Int,
+    val infestationThird: InfestationThird,
+)

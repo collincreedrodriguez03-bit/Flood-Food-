@@ -1,0 +1,6 @@
+{
+  "name": "Flood Food",
+  "description": "2D flat top-down pixel RTS survival prototype — Slice 1",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

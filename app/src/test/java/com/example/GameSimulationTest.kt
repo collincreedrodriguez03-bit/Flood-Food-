@@ -1,0 +1,546 @@
+package com.example
+
+import com.example.game.sim.BuildingType
+import com.example.game.sim.EntityKind
+import com.example.game.sim.Faction
+import com.example.game.sim.FloodStage
+import com.example.game.sim.GamePhase
+import com.example.game.sim.GameSimulation
+import com.example.game.sim.InfestationThird
+import com.example.game.sim.LocationBiome
+import com.example.game.sim.LocationOwner
+import com.example.game.sim.PlaceholderTuning
+import com.example.game.sim.SpaceCatalog
+import com.example.game.sim.UnitCatalog
+import com.example.game.sim.WrapMath
+import com.example.game.sprites.SpriteCategory
+import com.example.game.sprites.SpriteFaction
+import com.example.game.sprites.UnitSpriteId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GameSimulationTest {
+
+    // ---------- Slice 1 Locked / Corrected Rules (No Regression) ----------
+
+    @Test
+    fun `starting flood mass is zero and idle ticks launch zero waves`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        // Remove mobile Flood patrols to specifically test idle timer rule
+        sim.entities.filter { it.faction == Faction.FLOOD && it.kind != EntityKind.FLOOD_NEST }.forEach { it.alive = false }
+        sim.entities.removeAll { !it.alive }
+        val initialInfested = sim.entities.count { it.isInfestedConversion || it.infestationProgress > 0f }
+
+        assertEquals(0, sim.floodMass)
+        assertEquals(0, sim.wavesLaunched)
+
+        repeat(12_000) { sim.tick(0.05f) } // 600 idle seconds
+
+        assertEquals(0, sim.floodMass)
+        assertEquals(0, sim.wavesLaunched)
+        assertEquals(initialInfested, sim.entities.count { it.isInfestedConversion || it.infestationProgress > 0f })
+        assertEquals(GamePhase.PLAYING, sim.phase)
+    }
+
+    @Test
+    fun `wave launches only after consumption or successful attack mass reaches threshold`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val beforeBodies = sim.entities.count { it.isFloodBody }
+
+        sim.addFloodMassFromEvent(PlaceholderTuning.WAVE_MASS_THRESHOLD - 1, "TEST_CONSUME")
+        assertEquals(0, sim.wavesLaunched)
+        assertEquals(beforeBodies, sim.entities.count { it.isFloodBody })
+
+        sim.addFloodMassFromEvent(1, "TEST_ATTACK")
+        assertEquals(1, sim.wavesLaunched)
+        assertTrue(sim.entities.count { it.isFloodBody } > beforeBodies)
+    }
+
+    @Test
+    fun `victory triggers only when both all flood bodies AND all nests across all locations are destroyed`() {
+        val sim = GameSimulation()
+        sim.startGame()
+
+        // Destroying Sector 7 nest alone leaves Flood bodies & Ring outbreak alive -> NOT victory
+        sim.entities.filter { it.isFloodNest }.forEach { it.alive = false }
+        sim.tick(0.05f)
+        assertNotEquals(GamePhase.VICTORY, sim.phase)
+
+        // Clearing ALL Sector 7 Flood bodies & nest while Ring location still has Flood -> NOT victory
+        sim.reset(startPlaying = true)
+        sim.entities.filter { it.faction == Faction.FLOOD }.forEach { it.alive = false }
+        sim.tick(0.05f)
+        assertNotEquals(GamePhase.VICTORY, sim.phase)
+
+        // Clearing remaining global strategic locations too -> VICTORY
+        sim.strategicLocations.forEach {
+            it.floodBodies = 0
+            it.floodNests = 0
+            it.owner = LocationOwner.UNSC
+        }
+        sim.tick(0.05f)
+        assertEquals(GamePhase.VICTORY, sim.phase)
+    }
+
+    @Test
+    fun `defeat does not trigger while rebuild path remains`() {
+        val sim = GameSimulation()
+        sim.startGame()
+
+        sim.entities.filter {
+            it.faction == Faction.UNSC &&
+                (it.kind == EntityKind.MARINE_SQUAD || it.kind == EntityKind.UNSC_COMBAT_UNIT || it.kind == EntityKind.CIVILIAN)
+        }.forEach { it.alive = false }
+
+        sim.tick(0.05f)
+        assertTrue(sim.hasRebuildPath())
+        assertEquals(GamePhase.PLAYING, sim.phase)
+
+        sim.entities.filter { it.isAnyPlayerBuilding }.forEach { it.alive = false }
+        sim.tick(0.05f)
+        assertFalse(sim.hasRebuildPath())
+        assertEquals(GamePhase.DEFEAT, sim.phase)
+    }
+
+    @Test
+    fun `toroidal wrap math computes shortest distance across edges`() {
+        val world = 3200f
+        assertEquals(20f, WrapMath.wrap(-3180f, world), 0.001f)
+        assertEquals(40f, WrapMath.delta(3180f, 20f, world), 0.001f)
+        assertEquals(-40f, WrapMath.delta(20f, 3180f, world), 0.001f)
+        assertEquals(40f, WrapMath.distance(3180f, 500f, 20f, 500f, world, world), 0.001f)
+    }
+
+    @Test
+    fun `claiming neutral passive building switches faction to UNSC`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val passive = sim.entities.first { it.faction == Faction.PASSIVE && it.kind == EntityKind.PASSIVE_BUILDING }
+        val marine = sim.entities.first { it.isCombatPlayerUnit }
+        marine.x = passive.x + 20f
+        marine.y = passive.y
+        sim.selectAt(marine.x, marine.y)
+        sim.issueOrderAt(passive.x, passive.y)
+
+        repeat(65) { sim.tick(0.05f) } // 3.25s >= 2.4s deliberate CLAIM_TIME_SEC
+        assertEquals(Faction.UNSC, passive.faction)
+    }
+
+    @Test
+    fun `infestation contact converts passive building preserving original spriteId`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val passive = sim.entities.first { it.faction == Faction.PASSIVE && it.kind == EntityKind.PASSIVE_BUILDING }
+        val origSprite = passive.spriteId
+        val flood = sim.entities.first { it.kind == EntityKind.FLOOD_INFECTION }
+        flood.x = passive.x + 12f
+        flood.y = passive.y
+        flood.targetEntityId = passive.id
+
+        repeat(100) { sim.tick(0.05f) }
+        assertEquals(Faction.FLOOD, passive.faction)
+        assertTrue(passive.isInfestedConversion)
+        assertEquals(origSprite, passive.spriteId)
+    }
+
+    // ---------- Slice 2A Agency, Distance Separation, Base Building, Queues ----------
+
+    @Test
+    fun `player start, passive colony, and flood nest are widely separated on 3200x3200 wrapped map`() {
+        val sim = GameSimulation()
+        assertEquals(3200f, sim.worldWidth, 0.001f)
+        assertEquals(3200f, sim.worldHeight, 0.001f)
+
+        val dPlayerNest = WrapMath.distance(
+            sim.hqPos.first, sim.hqPos.second,
+            sim.nestPos.first, sim.nestPos.second,
+            sim.worldWidth, sim.worldHeight,
+        )
+        val dPlayerColony = WrapMath.distance(
+            sim.hqPos.first, sim.hqPos.second,
+            sim.colonyPos.first, sim.colonyPos.second,
+            sim.worldWidth, sim.worldHeight,
+        )
+        val dColonyNest = WrapMath.distance(
+            sim.colonyPos.first, sim.colonyPos.second,
+            sim.nestPos.first, sim.nestPos.second,
+            sim.worldWidth, sim.worldHeight,
+        )
+        assertTrue("Player-Nest wrapped dist should be > 1450 (was $dPlayerNest)", dPlayerNest > 1450f)
+        assertTrue("Player-Colony wrapped dist should be > 1350 (was $dPlayerColony)", dPlayerColony > 1350f)
+        assertTrue("Colony-Nest wrapped dist should be > 1350 (was $dColonyNest)", dColonyNest > 1350f)
+    }
+
+    @Test
+    fun `elite heavy units enforce placeholder spam caps and PH_PROPOSED labels exist`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        // Advance staffed economy honestly (no setter bypass, no idle Flood wave!)
+        repeat(10_200) { sim.tick(0.05f) } // 510s of single starter Mine + HQ trickle -> earns > 1090 Sup & 650 Cr
+        val barracks = sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first + 192f, sim.hqPos.second - 192f)!!
+        val airpad = sim.placeBuilding(BuildingType.AIRPAD, sim.hqPos.first + 192f, sim.hqPos.second - 320f)!!
+
+        val spartan = UnitCatalog.BARRACKS_UNITS.first { it.spriteId == UnitSpriteId.SPARTAN_II }
+        val cyclops = UnitCatalog.BARRACKS_UNITS.first { it.spriteId == UnitSpriteId.CYCLOPS }
+        val vulture = UnitCatalog.AIR_UNITS.first { it.spriteId == UnitSpriteId.VULTURE }
+
+        assertTrue(sim.queueUnit(barracks.id, spartan))
+        assertTrue(sim.queueUnit(barracks.id, spartan))
+        assertFalse("Spartan-II should cap at 2", sim.queueUnit(barracks.id, spartan))
+
+        assertTrue(sim.queueUnit(airpad.id, vulture))
+        assertTrue(sim.queueUnit(airpad.id, vulture))
+        assertFalse("Vulture should cap at 2", sim.queueUnit(airpad.id, vulture))
+
+        assertEquals(4, cyclops.maxAllowed)
+        assertTrue(UnitCatalog.CIV_WORKER.labelTag?.contains("PROPOSED") == true)
+        assertTrue(BuildingType.MINE.description.contains("PROPOSED"))
+    }
+
+    @Test
+    fun `build placement rejects overlapping tiles and nest zone and deducts cost when valid`() {
+        val sim = GameSimulation()
+        sim.startGame()
+
+        // Blocked by HQ
+        assertFalse(sim.checkBuildPlacement(BuildingType.BARRACKS, sim.hqPos.first, sim.hqPos.second).valid)
+        assertNull(sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first, sim.hqPos.second))
+
+        // Too close to Flood Nest
+        assertFalse(sim.checkBuildPlacement(BuildingType.TURRET, sim.nestPos.first, sim.nestPos.second).valid)
+
+        // Valid open tile near player base
+        val supBefore = sim.supply
+        val crBefore = sim.credits
+        val barracks = sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first, sim.hqPos.second - 192f)
+        assertNotNull(barracks)
+        assertEquals((supBefore - BuildingType.BARRACKS.supplyCost).toInt(), sim.supply.toInt())
+        assertEquals((crBefore - BuildingType.BARRACKS.creditCost).toInt(), sim.credits.toInt())
+    }
+
+    @Test
+    fun `staffed mine increases supply and credits and habitat increases civilian cap`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val baseCap = sim.computeCivilianCap()
+        assertNotNull(sim.placeBuilding(BuildingType.HABITAT, sim.hqPos.first - 192f, sim.hqPos.second - 128f))
+        assertEquals(baseCap + PlaceholderTuning.HABITAT_CIV_BONUS, sim.computeCivilianCap())
+
+        val supStart = sim.supply
+        val crStart = sim.credits
+        repeat(100) { sim.tick(0.05f) } // 5 seconds
+        assertTrue("Supply should grow from staffed Mine", sim.supply > supStart + 15f)
+        assertTrue("Credits should grow from staffed Mine/HQ", sim.credits > crStart + 5f)
+    }
+
+    @Test
+    fun `production queues spawn unit at rally point and cancel refunds cost`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val barracks = sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first + 192f, sim.hqPos.second - 192f)!!
+        val marinesSpec = UnitCatalog.BARRACKS_UNITS.first { it.spriteId == UnitSpriteId.MARINE_SQUAD }
+        val odstSpec = UnitCatalog.BARRACKS_UNITS.first { it.spriteId == UnitSpriteId.ODST_SQUAD }
+
+        sim.setRallyPoint(barracks.id, sim.colonyPos.first, sim.colonyPos.second)
+        assertTrue(sim.queueUnit(barracks.id, marinesSpec))
+        // Opening budget (120/45 -> 60/25 after Barracks -> 24/25 after Marine) prevents instant ODST spam!
+        assertFalse("Should not afford ODST immediately after Barracks + Marine at t=0", sim.queueUnit(barracks.id, odstSpec))
+
+        // Wait 14s on staffed Mine (~3.65 Sup/s -> +51 Sup -> ~75 Sup) so ODST becomes affordable
+        repeat(280) { sim.tick(0.05f) }
+        val beforeCount = sim.entities.count { it.kind == EntityKind.MARINE_SQUAD }
+        assertTrue(sim.queueUnit(barracks.id, odstSpec))
+        assertEquals(1, barracks.productionQueue.size) // Marine already finished during 14s setup wait
+
+        // Cancel ODST and verify refund
+        val supBeforeCancel = sim.supply
+        val odstItemId = barracks.productionQueue.last().id
+        assertTrue(sim.cancelQueueItem(barracks.id, odstItemId))
+        assertTrue(barracks.productionQueue.isEmpty())
+        assertEquals((supBeforeCancel + odstSpec.supplyCost).toInt(), sim.supply.toInt())
+        assertEquals(beforeCount, sim.entities.count { it.kind == EntityKind.MARINE_SQUAD })
+
+        // Now queue a fresh Marine and wait its full deliberate 7.5s build time
+        assertTrue(sim.queueUnit(barracks.id, marinesSpec))
+        repeat(180) { sim.tick(0.05f) } // 9.0s >= 7.5s build time
+        assertEquals(beforeCount + 1, sim.entities.count { it.kind == EntityKind.MARINE_SQUAD })
+        assertTrue(barracks.productionQueue.isEmpty())
+    }
+
+    @Test
+    fun `turret engages nearby flood automatically`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val turret = sim.spawnUnscBuilding(BuildingType.TURRET, 960f, 960f)
+        val flood = sim.spawnFloodUnit(EntityKind.FLOOD_INFECTION, turret.x + 120f, turret.y)
+        repeat(40) { sim.tick(0.05f) }
+        assertFalse("Turret should destroy nearby Infection Form", flood.alive)
+    }
+
+    // ---------- Build 1.0.4: Harder Nest, Flood Stages, Pure Forms, 12-Location Space Layer ----------
+
+    @Test
+    fun `starting two marine squads cannot solo the hardened flood nest`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val nest = sim.entities.first { it.isFloodNest }
+        val marines = sim.entities.filter { it.kind == EntityKind.MARINE_SQUAD }
+        assertEquals(2, marines.size)
+        marines.forEachIndexed { i, m ->
+            m.x = nest.x - 165f
+            m.y = nest.y + (if (i == 0) -25f else 25f)
+            m.orderType = com.example.game.sim.OrderType.ATTACK
+            m.targetEntityId = nest.id
+        }
+        repeat(600) { sim.tick(0.05f) } // 30s straight assault
+        assertTrue("Hardened Nest must survive solo starting Marines", nest.alive)
+        assertTrue("Starting Marines should be destroyed or overwhelmed", sim.entities.count { it.kind == EntityKind.MARINE_SQUAD } < 2)
+    }
+
+    @Test
+    fun `flood stage evolves strictly from earned mass and triggers space pod from held ring`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        assertEquals(FloodStage.FERAL, sim.floodStage)
+        assertEquals(0, sim.spaceActors.size)
+
+        sim.addFloodMassFromEvent(FloodStage.HIVE.massThreshold, "MASS_EVENT")
+        assertEquals(FloodStage.HIVE, sim.floodStage)
+        assertTrue("Flood-held Ring should launch spore/pod on stage event", sim.spaceActors.isNotEmpty())
+
+        sim.addFloodMassFromEvent(FloodStage.PROTO_GRAVEMIND.massThreshold - FloodStage.HIVE.massThreshold, "MASS_EVENT")
+        assertEquals(FloodStage.PROTO_GRAVEMIND, sim.floodStage)
+
+        sim.addFloodMassFromEvent(FloodStage.COORDINATED.massThreshold - FloodStage.PROTO_GRAVEMIND.massThreshold, "MASS_EVENT")
+        assertEquals(FloodStage.COORDINATED, sim.floodStage)
+    }
+
+    @Test
+    fun `pure form shape shifts cleanly only after hive mass unlocks pure forms`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        // BUILD 1.0.5 LOCKED RULE: ZERO Pure Forms in starting Nest guards!
+        assertEquals(0, sim.entities.count { it.kind == EntityKind.FLOOD_PURE_FORM })
+
+        // Spawn/unlock after Hive stage Mass
+        sim.addFloodMassFromEvent(FloodStage.HIVE.massThreshold, "MASS_EVENT")
+        assertEquals(FloodStage.HIVE, sim.floodStage)
+        val pure = sim.entities.firstOrNull { it.kind == EntityKind.FLOOD_PURE_FORM }
+            ?: sim.spawnFloodUnit(EntityKind.FLOOD_PURE_FORM, sim.nestPos.first, sim.nestPos.second)
+        sim.morphPureForm(pure, UnitSpriteId.FLOOD_PURE_TANK)
+        assertEquals(UnitSpriteId.FLOOD_PURE_TANK, pure.spriteId)
+        assertEquals(PlaceholderTuning.HP_FLOOD_PURE_TANK, pure.maxHp, 0.01f)
+
+        sim.morphPureForm(pure, UnitSpriteId.FLOOD_PURE_RANGED)
+        assertEquals(UnitSpriteId.FLOOD_PURE_RANGED, pure.spriteId)
+        assertEquals(PlaceholderTuning.HP_FLOOD_PURE_RANGED, pure.maxHp, 0.01f)
+    }
+
+    @Test
+    fun `space layer has exactly 4 destinations with ring not consumed and view always allowed without fleet`() {
+        val sim = GameSimulation()
+        val snap = sim.snapshot().spaceState
+        assertEquals(4, snap.locations.size)
+        assertEquals(1, snap.locations.count { it.biome == LocationBiome.FROZEN })
+        assertEquals(1, snap.locations.count { it.biome == LocationBiome.DESERT })
+        assertEquals(1, snap.locations.count { it.biome == LocationBiome.JUNGLE })
+        assertEquals(1, snap.locations.count { it.biome == LocationBiome.RING })
+        val ring = snap.locations.first { it.biome == LocationBiome.RING }
+        assertTrue("Ring must start NOT consumed (< 100%)", ring.infestationPercent < 100)
+        assertEquals(LocationOwner.CONTESTED, ring.owner)
+        assertTrue("Space view must ALWAYS be available", snap.canViewSpace)
+        assertFalse("Space control must require fleet present", snap.canControlSpace)
+        assertEquals(0, snap.playerSpaceVehicles)
+        assertNotNull("Random cargo manifest should be ready", snap.fleetCargoPreview)
+    }
+
+    @Test
+    fun `global infestation thirds map cleanly across 0-33, 34-66, and 67-100`() {
+        assertEquals(InfestationThird.FERAL, InfestationThird.fromPercent(0))
+        assertEquals(InfestationThird.FERAL, InfestationThird.fromPercent(33))
+        assertEquals(InfestationThird.HIVE_PODS, InfestationThird.fromPercent(34))
+        assertEquals(InfestationThird.HIVE_PODS, InfestationThird.fromPercent(66))
+        assertEquals(InfestationThird.FLOOD_WORLD, InfestationThird.fromPercent(67))
+        assertEquals(InfestationThird.FLOOD_WORLD, InfestationThird.fromPercent(100))
+
+        val sim = GameSimulation()
+        assertEquals(InfestationThird.FERAL, sim.snapshot().infestationThird)
+        sim.strategicLocations.forEach { it.infestationPercent = 50 }
+        assertEquals(50, sim.snapshot().spaceState.locations.first().infestationPercent)
+    }
+
+    @Test
+    fun `building space ship unlocks fleet control, convoy delivery, and space battle orbital strike`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        assertEquals(0, sim.snapshot().infestationPercent)
+        assertEquals(6, UnitCatalog.SPACE_UNITS.size)
+
+        // Earn resources honestly via staffed Mine/HQ economy (zero idle Flood waves!)
+        repeat(2000) { sim.tick(0.05f) } // 100s -> >= 275 Sup & 145 Cr for Airpad + Paris Frigate
+        assertEquals("Untouched outpost must stay safe with 0 waves when idle", 0, sim.wavesLaunched)
+
+        val airpad = sim.placeBuilding(BuildingType.AIRPAD, sim.hqPos.first + 192f, sim.hqPos.second - 256f)!!
+        val parisSpec = UnitCatalog.SPACE_UNITS.first { it.spriteId == UnitSpriteId.PARIS }
+        assertTrue(sim.queueUnit(airpad.id, parisSpec))
+
+        // Build Paris Frigate (18.5s build time)
+        repeat(450) { sim.tick(0.05f) } // 22.5s
+        assertTrue("Fleet control must unlock after launching a ship", sim.snapshot().spaceState.canControlSpace)
+        assertEquals(1, sim.playerSpaceVehicles)
+
+        // Test transport convoy delivery to Frozen Planet
+        assertTrue(sim.sendTransportConvoy(SpaceCatalog.ID_FROZEN))
+        repeat(260) { sim.tick(0.05f) }
+        assertEquals(LocationOwner.UNSC, sim.strategicLocations.first { it.id == SpaceCatalog.ID_FROZEN }.owner)
+
+        // Test Flood pod launch & UNSC orbital strike battle against Ring
+        val ringId = sim.floodStartRingId
+        val bodiesBefore = sim.strategicLocations.first { it.id == ringId }.floodBodies
+        assertTrue(sim.sendFleetStrike(ringId))
+        repeat(200) { sim.tick(0.05f) } // transit + combat/strike impact
+        assertTrue("Orbital strike must damage Ring Flood bodies", sim.strategicLocations.first { it.id == ringId }.floodBodies < bodiesBefore)
+    }
+
+    // ---------- Build 1.0.5 Pacing & Anti-Rush Evidence Tests ----------
+
+    @Test
+    fun `four marines rushing feral nest stronghold fail at 45s and 90s`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val nest = sim.entities.first { it.isFloodNest }
+
+        // Confirm 11 Feral guards with ZERO Pure Forms at start (LOCKED Build 1.0.5 rule!)
+        assertEquals(11, sim.entities.count { it.isFloodBody })
+        assertEquals(0, sim.entities.count { it.kind == EntityKind.FLOOD_PURE_FORM })
+        assertTrue(sim.entities.any { it.kind == EntityKind.FLOOD_CARRIER })
+
+        // Spawn 2 extra Marines (4 total) and rush straight at the Nest
+        sim.spawnMarineSquad(nest.x - 180f, nest.y - 50f)
+        sim.spawnMarineSquad(nest.x - 180f, nest.y + 50f)
+        val marines = sim.entities.filter { it.kind == EntityKind.MARINE_SQUAD }
+        assertEquals(4, marines.size)
+        marines.forEachIndexed { idx, m ->
+            m.x = nest.x - 170f
+            m.y = nest.y + (idx - 1.5f) * 28f
+            m.orderType = com.example.game.sim.OrderType.ATTACK
+            m.targetEntityId = nest.id
+        }
+
+        // 45 seconds straight rush
+        repeat(900) { sim.tick(0.05f) }
+        assertTrue("Nest must survive 45s 4-Marine rush", nest.alive)
+        assertTrue("Nest HP must remain > 75% (was ${nest.hp}/${nest.maxHp})", nest.hp > nest.maxHp * 0.75f)
+        assertEquals("No 45s solo Marine win allowed", GamePhase.PLAYING, sim.phase)
+        assertEquals("All 4 rushed Marines should be wiped/routed", 0, sim.entities.count { it.kind == EntityKind.MARINE_SQUAD })
+
+        // Continue to 90 seconds total
+        repeat(900) { sim.tick(0.05f) }
+        assertTrue("Nest must still stand at 90s", nest.alive)
+        assertNotEquals(GamePhase.VICTORY, sim.phase)
+    }
+
+    @Test
+    fun `economy pacing targets stay deliberate at 30s and 60s with zero idle waves`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        assertEquals(120, sim.supply.toInt())
+        assertEquals(45, sim.credits.toInt())
+
+        // 30s on starter staffed Mine + HQ trickle (~3.65 Sup/s, ~1.28 Cr/s -> ~230 Sup, ~83 Cr)
+        repeat(600) { sim.tick(0.05f) }
+        assertTrue("30s Supply should be in deliberate setup range [200..260], was ${sim.supply}", sim.supply in 200f..260f)
+        assertTrue("30s Credits should be in deliberate setup range [70..100], was ${sim.credits}", sim.credits in 70f..100f)
+        assertEquals(0, sim.wavesLaunched)
+        assertEquals(0, sim.floodMass)
+
+        // 60s total (~339 Sup, ~122 Cr)
+        repeat(600) { sim.tick(0.05f) }
+        assertTrue("60s Supply should be in deliberate setup range [300..380], was ${sim.supply}", sim.supply in 300f..380f)
+        assertTrue("60s Credits should be in deliberate setup range [105..140], was ${sim.credits}", sim.credits in 105f..140f)
+        assertEquals(0, sim.wavesLaunched)
+        assertEquals(0, sim.floodMass)
+    }
+
+    @Test
+    fun `orbital defense fires on flood spore pod and civilian convoy delivers supplies`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        val jungle = sim.strategicLocations.first { it.id == SpaceCatalog.ID_JUNGLE }
+        assertTrue(jungle.orbitalDefenseHp > 0f)
+
+        // Launch a Flood spore event from Ring
+        sim.launchFloodSpaceEventFromHeldLocation(com.example.game.sim.SpaceActorKind.FLOOD_SPORE)
+        val spore = sim.spaceActors.first { it.faction == Faction.FLOOD }
+        // Place within Jungle orbital defense range (210u)
+        spore.x = jungle.x + 120f
+        spore.y = jungle.y
+        val hpBefore = spore.hp
+        sim.tick(0.05f)
+        assertTrue("Orbital defense must damage nearby Flood spore/pod", spore.hp < hpBefore)
+        assertTrue("Orbital defense must emit space battle tracer", sim.spaceTracers.isNotEmpty())
+
+        // Civilian convoy delivers Supply + Credits upon arrival
+        val supBefore = sim.supply
+        val crBefore = sim.credits
+        assertTrue(sim.sendCivilianConvoy(SpaceCatalog.ID_FROZEN))
+        repeat(320) { sim.tick(0.05f) }
+        assertTrue("Civilian convoy must deliver Supply", sim.supply > supBefore + 80f)
+        assertTrue("Civilian convoy must deliver Credits", sim.credits > crBefore + 30f)
+    }
+
+    @Test
+    fun `air unit transport deploys hovering air unit with rusted warfare orbit drift and defense reinforcement works`() {
+        val sim = GameSimulation()
+        sim.startGame()
+        // Advance economy & build Airpad + Paris ship to unlock fleet actions
+        repeat(2000) { sim.tick(0.05f) }
+        val airpad = sim.placeBuilding(BuildingType.AIRPAD, sim.hqPos.first + 192f, sim.hqPos.second - 256f)!!
+        val parisSpec = UnitCatalog.SPACE_UNITS.first { it.spriteId == UnitSpriteId.PARIS }
+        assertTrue(sim.queueUnit(airpad.id, parisSpec))
+        repeat(450) { sim.tick(0.05f) }
+
+        // Reinforce orbital defense at Jungle Planet (260 -> 320 max)
+        val jungle = sim.strategicLocations.first { it.id == SpaceCatalog.ID_JUNGLE }
+        jungle.orbitalDefenseHp = 150f
+        assertTrue(sim.reinforceOrbitalDefense(SpaceCatalog.ID_JUNGLE))
+        assertEquals(290f, jungle.orbitalDefenseHp, 0.01f)
+
+        // Landing on passive Frozen Planet with fleet deploys a real Falcon air unit hovering on air layer
+        assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
+        val falcon = sim.entities.firstOrNull { it.spriteId == UnitSpriteId.FALCON }
+        assertNotNull("Transport landing must deploy Falcon air unit", falcon)
+        val x0 = falcon!!.x
+        val y0 = falcon.y
+        repeat(40) { sim.tick(0.05f) } // 2s idle hover-orbit around Airpad
+        assertTrue("Air unit should smoothly hover-orbit near dock when idle", falcon.x != x0 || falcon.y != y0)
+    }
+
+    @Test
+    fun `sprite roster preserves all 54 original locked sprites plus 9 Slice 2A base buildings`() {
+        val all = UnitSpriteId.entries
+        val original54 = all.filter { it.category != SpriteCategory.UNSC_BASE }
+        val base9 = all.filter { it.category == SpriteCategory.UNSC_BASE }
+
+        assertEquals(54, original54.size)
+        assertEquals(9, base9.size)
+        assertEquals(6, original54.count { it.category == SpriteCategory.UNSC_SPACE })
+        assertEquals(4, original54.count { it.category == SpriteCategory.UNSC_AIR })
+        assertEquals(4, original54.count { it.category == SpriteCategory.UNSC_GROUND })
+        assertEquals(5, original54.count { it.category == SpriteCategory.UNSC_INFANTRY })
+        assertEquals(19, original54.count { it.faction == SpriteFaction.UNSC })
+        assertEquals(27, original54.count { it.faction == SpriteFaction.PASSIVE })
+        assertEquals(8, original54.count { it.faction == SpriteFaction.FLOOD })
+
+        for (s in all) {
+            assertTrue("${s.name} height should be >= width", s.heightPx >= s.widthPx)
+        }
+    }
+}

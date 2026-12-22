@@ -1,0 +1,813 @@
+package com.example.game.render
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.game.CameraState
+import com.example.game.sim.BuildGhostState
+import com.example.game.sim.BuildingType
+import com.example.game.sim.CorruptionPatch
+import com.example.game.sim.EntityKind
+import com.example.game.sim.Faction
+import com.example.game.sim.InteractionMode
+import com.example.game.sim.OrderType
+import com.example.game.sim.PlaceholderTuning
+import com.example.game.sim.SimEntity
+import com.example.game.sim.SimSnapshot
+import com.example.game.sim.WrapMath
+import com.example.game.sprites.SpriteAtlas
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+private data class TreeCluster(val x: Float, val y: Float, val r: Float, val shade: Int)
+
+/**
+ * Build 1.0.4 flat top-down crisp pixel Canvas renderer with toroidal wrap,
+ * FilterQuality.None sprites, dirt colony roads, marsh ponds, forest clusters,
+ * horror Flood biomass corruption (tendrils, flesh growths, toxic glow, spore fog),
+ * diegetic structure labels, build ghost, rally points, production & staff pips.
+ */
+@Composable
+fun BattlefieldCanvas(
+    snapshot: SimSnapshot,
+    camera: CameraState,
+    mode: InteractionMode,
+    buildGhost: BuildGhostState?,
+    showWrapGrid: Boolean,
+    onTapWorld: (Float, Float) -> Unit,
+    onMoveGhostWorld: (Float, Float) -> Unit,
+    onBoxSelectWorld: (Float, Float, Float, Float) -> Unit,
+    onPanWorld: (Float, Float) -> Unit,
+    onZoom: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val groundTile = remember { SpriteAtlas.getGroundTile() }
+    val textMeasurer = rememberTextMeasurer()
+    val trees = remember {
+        val rng = Random(90210)
+        buildList {
+            // Frame borders & pockets while keeping HQ, Colony, Roads, and Nest clear
+            repeat(120) {
+                val tx = rng.nextFloat() * PlaceholderTuning.WORLD_WIDTH
+                val ty = rng.nextFloat() * PlaceholderTuning.WORLD_HEIGHT
+                val nearHq = WrapMath.distance(tx, ty, 512f, 2560f, 3200f, 3200f) < 330f
+                val nearColony = WrapMath.distance(tx, ty, 1600f, 1600f, 3200f, 3200f) < 360f
+                val nearNest = WrapMath.distance(tx, ty, 2688f, 512f, 3200f, 3200f) < 300f
+                val nearRoad1 = abs((tx + ty) - 3140f) < 120f
+                if (!nearHq && !nearColony && !nearNest && !nearRoad1) {
+                    add(TreeCluster(tx, ty, 24f + rng.nextFloat() * 24f, rng.nextInt(3)))
+                }
+            }
+        }
+    }
+
+    var dragStartScreen by remember { mutableStateOf<Offset?>(null) }
+    var dragEndScreen by remember { mutableStateOf<Offset?>(null) }
+
+    val latestCamera by rememberUpdatedState(camera)
+    val latestTap by rememberUpdatedState(onTapWorld)
+    val latestMoveGhost by rememberUpdatedState(onMoveGhostWorld)
+    val latestBoxSelect by rememberUpdatedState(onBoxSelectWorld)
+    val latestPan by rememberUpdatedState(onPanWorld)
+    val latestZoom by rememberUpdatedState(onZoom)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val cam = latestCamera
+                    val wx = cam.x + (offset.x - size.width * 0.5f) / cam.zoom
+                    val wy = cam.y + (offset.y - size.height * 0.5f) / cam.zoom
+                    latestTap(wx, wy)
+                }
+            }
+            .pointerInput(mode) {
+                when (mode) {
+                    InteractionMode.BOX_SELECT -> {
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                dragStartScreen = start
+                                dragEndScreen = start
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                dragEndScreen = change.position
+                            },
+                            onDragEnd = {
+                                val s = dragStartScreen
+                                val e = dragEndScreen
+                                val cam = latestCamera
+                                if (s != null && e != null) {
+                                    val wx1 = cam.x + (s.x - size.width * 0.5f) / cam.zoom
+                                    val wy1 = cam.y + (s.y - size.height * 0.5f) / cam.zoom
+                                    val wx2 = cam.x + (e.x - size.width * 0.5f) / cam.zoom
+                                    val wy2 = cam.y + (e.y - size.height * 0.5f) / cam.zoom
+                                    latestBoxSelect(wx1, wy1, wx2, wy2)
+                                }
+                                dragStartScreen = null
+                                dragEndScreen = null
+                            },
+                            onDragCancel = {
+                                dragStartScreen = null
+                                dragEndScreen = null
+                            },
+                        )
+                    }
+                    InteractionMode.BUILD_GHOST -> {
+                        detectDragGestures(
+                            onDragStart = { pos ->
+                                val cam = latestCamera
+                                val wx = cam.x + (pos.x - size.width * 0.5f) / cam.zoom
+                                val wy = cam.y + (pos.y - size.height * 0.5f) / cam.zoom
+                                latestMoveGhost(wx, wy)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val cam = latestCamera
+                                val wx = cam.x + (change.position.x - size.width * 0.5f) / cam.zoom
+                                val wy = cam.y + (change.position.y - size.height * 0.5f) / cam.zoom
+                                latestMoveGhost(wx, wy)
+                            },
+                        )
+                    }
+                    else -> {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val cam = latestCamera
+                            if (zoom != 1f) latestZoom(zoom)
+                            if (pan != Offset.Zero) {
+                                latestPan(-pan.x / cam.zoom, -pan.y / cam.zoom)
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        val halfW = size.width * 0.5f
+        val halfH = size.height * 0.5f
+        val worldW = snapshot.worldWidth
+        val worldH = snapshot.worldHeight
+        val zoom = camera.zoom
+
+        fun toScreen(wx: Float, wy: Float): Offset {
+            val dx = WrapMath.delta(camera.x, wx, worldW)
+            val dy = WrapMath.delta(camera.y, wy, worldH)
+            return Offset(halfW + dx * zoom, halfH + dy * zoom)
+        }
+
+        // 1. Seamless wrapped tiled pixel ground
+        val tileSizeWorld = 128f
+        val viewLeft = camera.x - halfW / zoom
+        val viewTop = camera.y - halfH / zoom
+        val viewRight = camera.x + halfW / zoom
+        val viewBottom = camera.y + halfH / zoom
+
+        val startTileX = floor(viewLeft / tileSizeWorld).toInt()
+        val endTileX = ceil(viewRight / tileSizeWorld).toInt()
+        val startTileY = floor(viewTop / tileSizeWorld).toInt()
+        val endTileY = ceil(viewBottom / tileSizeWorld).toInt()
+
+        for (ty in startTileY..endTileY) {
+            for (tx in startTileX..endTileX) {
+                val sx = (tx * tileSizeWorld - camera.x) * zoom + halfW
+                val sy = (ty * tileSizeWorld - camera.y) * zoom + halfH
+                val dw = ceil(tileSizeWorld * zoom).toInt() + 1
+                drawImage(
+                    image = groundTile,
+                    dstOffset = IntOffset(sx.roundToInt(), sy.roundToInt()),
+                    dstSize = IntSize(dw, dw),
+                    filterQuality = FilterQuality.None,
+                )
+            }
+        }
+
+        // 2. Environmental Landmarks: concrete aprons, colony roads, marsh ponds, tree pockets
+        drawEnvironmentalLandmarks(snapshot, ::toScreen, zoom, trees)
+
+        // 3. HORROR FLOOD CORRUPTION LAYER (tendrils, violet/flesh biomass pools, toxic glow, spore fog)
+        val pulse = (sin(snapshot.simTimeSec * 2.8f) * 0.5f + 0.5f)
+        for (patch in snapshot.corruptionPatches) {
+            val sc = toScreen(patch.x, patch.y)
+            val reach = patch.radius * zoom * 1.45f
+            if (sc.x < -reach || sc.x > size.width + reach || sc.y < -reach || sc.y > size.height + reach) continue
+            drawCorruptionPatch(patch, sc, zoom, pulse, snapshot.simTimeSec)
+        }
+
+        // Extra creeping corruption tendrils underneath every infested conversion
+        for (e in snapshot.entities) {
+            if (!e.alive || (!e.isInfestedConversion && e.infestationProgress <= 0.25f)) continue
+            val sc = toScreen(e.x, e.y)
+            if (sc.x < -120f || sc.x > size.width + 120f || sc.y < -120f || sc.y > size.height + 120f) continue
+            drawEntityCorruptionAura(sc, e.radius * zoom, e.id, pulse, if (e.isInfestedConversion) 1f else e.infestationProgress)
+        }
+
+        // 4. Optional wrap seam grid OR build-placement snap grid
+        if (showWrapGrid || buildGhost != null) {
+            val gridStep = if (buildGhost != null) 64f else 240f
+            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+            val gx0 = floor(viewLeft / gridStep).toInt()
+            val gx1 = ceil(viewRight / gridStep).toInt()
+            for (gx in gx0..gx1) {
+                val wx = gx * gridStep
+                val isSeam = (WrapMath.wrap(wx, worldW) < 1f || WrapMath.wrap(wx, worldW) > worldW - 1f)
+                val sx = (wx - camera.x) * zoom + halfW
+                drawLine(
+                    color = if (isSeam) Color(0xAA7BE83A) else if (buildGhost != null) Color(0x2AFFFFFF) else Color(0x16FFFFFF),
+                    start = Offset(sx, 0f),
+                    end = Offset(sx, size.height),
+                    strokeWidth = if (isSeam) 2.4f else 1f,
+                    pathEffect = if (isSeam) dashEffect else null,
+                )
+            }
+            val gy0 = floor(viewTop / gridStep).toInt()
+            val gy1 = ceil(viewBottom / gridStep).toInt()
+            for (gy in gy0..gy1) {
+                val wy = gy * gridStep
+                val isSeam = (WrapMath.wrap(wy, worldH) < 1f || WrapMath.wrap(wy, worldH) > worldH - 1f)
+                val sy = (wy - camera.y) * zoom + halfH
+                drawLine(
+                    color = if (isSeam) Color(0xAA7BE83A) else if (buildGhost != null) Color(0x2AFFFFFF) else Color(0x16FFFFFF),
+                    start = Offset(0f, sy),
+                    end = Offset(size.width, sy),
+                    strokeWidth = if (isSeam) 2.4f else 1f,
+                    pathEffect = if (isSeam) dashEffect else null,
+                )
+            }
+        }
+
+        // 5. Order lines & factory rally pins for selected entities
+        val dashOrder = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+        for (e in snapshot.entities) {
+            if (!e.selected || !e.alive) continue
+            if (e.isProducer) {
+                val s1 = toScreen(e.x, e.y)
+                val dx = WrapMath.delta(e.x, e.rallyX, worldW)
+                val dy = WrapMath.delta(e.y, e.rallyY, worldH)
+                val s2 = Offset(s1.x + dx * zoom, s1.y + dy * zoom)
+                drawLine(Color(0xCCF2B63D), s1, s2, strokeWidth = 2f, pathEffect = dashOrder)
+                drawCircle(Color(0xFFF2B63D), radius = 6f, center = s2, style = Stroke(width = 2f))
+                drawCircle(Color(0xFFF2B63D), radius = 2.5f, center = s2)
+            }
+            if (e.orderType == OrderType.MOVE || e.orderType == OrderType.ATTACK ||
+                e.orderType == OrderType.CLAIM || e.orderType == OrderType.STAFF
+            ) {
+                val s1 = toScreen(e.x, e.y)
+                val tx = e.targetEntityId?.let { tid -> snapshot.entities.firstOrNull { it.id == tid }?.x } ?: e.targetX
+                val ty = e.targetEntityId?.let { tid -> snapshot.entities.firstOrNull { it.id == tid }?.y } ?: e.targetY
+                val dx = WrapMath.delta(e.x, tx, worldW)
+                val dy = WrapMath.delta(e.y, ty, worldH)
+                val s2 = Offset(s1.x + dx * zoom, s1.y + dy * zoom)
+                val lineColor = when (e.orderType) {
+                    OrderType.ATTACK -> Color(0xCCE05246)
+                    OrderType.CLAIM -> Color(0xCC5FA8D3)
+                    OrderType.STAFF -> Color(0xCCF2B63D)
+                    else -> Color(0xAAB4CC82)
+                }
+                drawLine(lineColor, s1, s2, strokeWidth = 1.8f, pathEffect = dashOrder)
+                drawCircle(lineColor, radius = 4.5f, center = s2)
+            }
+        }
+
+        // 6. Entities sorted back-to-front (buildings -> nest -> ground -> mobile -> air on top!)
+        val sorted = snapshot.entities.sortedBy {
+            when {
+                it.kind == EntityKind.UNSC_BUILDING && it.buildingType != BuildingType.TURRET -> 0
+                it.kind == EntityKind.PASSIVE_BUILDING -> 0
+                it.kind == EntityKind.FLOOD_NEST -> 1
+                it.kind == EntityKind.PASSIVE_VEHICLE -> 2
+                it.buildingType == BuildingType.TURRET -> 2
+                it.isAirUnit() -> 5
+                else -> 3
+            }
+        }
+
+        val nestPulse = sin(snapshot.simTimeSec * 3.8f) * 0.05f
+        for (e in sorted) {
+            if (!e.alive) continue
+            val sc = toScreen(e.x, e.y)
+            val drawSizePx = max(e.spriteId.widthPx, e.spriteId.heightPx) * zoom * 1.4f
+            if (sc.x < -drawSizePx || sc.x > size.width + drawSizePx ||
+                sc.y < -drawSizePx || sc.y > size.height + drawSizePx
+            ) continue
+            drawEntity(e, sc, zoom, nestPulse, simTimeSec = snapshot.simTimeSec, staffCount = snapshot.staffCounts[e.id] ?: 0)
+
+            // Crisp diegetic building labels (HQ, Barracks, Reactor, Mine, Clinic, Warehouse...) — NOT debug overlays
+            if (zoom >= 0.85f &&
+                (e.kind == EntityKind.UNSC_BUILDING && e.buildingType != BuildingType.WALL && e.buildingType != BuildingType.TURRET ||
+                    e.kind == EntityKind.PASSIVE_BUILDING)
+            ) {
+                val label = e.displayName
+                val measured = textMeasurer.measure(
+                    text = label,
+                    style = TextStyle(
+                        color = when (e.faction) {
+                            Faction.UNSC -> Color(0xFFE4EDCC)
+                            Faction.FLOOD -> Color(0xFF9BFF5A)
+                            Faction.PASSIVE -> Color(0xFFD5E6F0)
+                        },
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                val ly = sc.y - e.spriteId.heightPx * zoom * 0.5f - measured.size.height - 6f
+                drawRect(
+                    color = Color(0xAA0D110E),
+                    topLeft = Offset(sc.x - measured.size.width * 0.5f - 3f, ly - 1f),
+                    size = Size(measured.size.width + 6f, measured.size.height + 2f),
+                )
+                drawText(measured, topLeft = Offset(sc.x - measured.size.width * 0.5f, ly))
+            }
+        }
+
+        // 7. Translucent drifting spore fog over Flood corruption zones (non-opaque so silhouettes pop!)
+        for (patch in snapshot.corruptionPatches) {
+            val sc = toScreen(patch.x, patch.y)
+            val reach = patch.radius * zoom * 1.25f
+            if (sc.x < -reach || sc.x > size.width + reach || sc.y < -reach || sc.y > size.height + reach) continue
+            val driftX = sin(snapshot.simTimeSec * 0.45f + patch.seed) * 18f * zoom
+            val driftY = cos(snapshot.simTimeSec * 0.35f + patch.seed) * 12f * zoom
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x2E7BE83A), Color(0x164C6E3B), Color.Transparent),
+                    center = Offset(sc.x + driftX, sc.y + driftY),
+                    radius = patch.radius * zoom * 0.92f,
+                ),
+                radius = patch.radius * zoom * 0.92f,
+                center = Offset(sc.x + driftX, sc.y + driftY),
+            )
+        }
+
+        // 8. Tracers
+        for (t in snapshot.tracers) {
+            val s1 = toScreen(t.x1, t.y1)
+            val dx = WrapMath.delta(t.x1, t.x2, worldW)
+            val dy = WrapMath.delta(t.y1, t.y2, worldH)
+            val s2 = Offset(s1.x + dx * zoom, s1.y + dy * zoom)
+            val alpha = (t.ttl / t.maxTtl).coerceIn(0f, 1f)
+            drawLine(Color(t.colorHex).copy(alpha = alpha), s1, s2, strokeWidth = 2.8f)
+        }
+
+        // 9. Burst / order ping rings
+        for (b in snapshot.bursts) {
+            val sc = toScreen(b.x, b.y)
+            val progress = 1f - (b.ttl / b.maxTtl).coerceIn(0f, 1f)
+            drawCircle(
+                color = Color(b.colorHex).copy(alpha = (1f - progress) * 0.9f),
+                radius = (b.radius * (0.35f + progress * 0.8f)) * zoom,
+                center = sc,
+                style = Stroke(width = 2.6f),
+            )
+        }
+
+        // 10. Build placement ghost preview (green valid / red invalid)
+        if (buildGhost != null) {
+            val sc = toScreen(buildGhost.worldX, buildGhost.worldY)
+            val bmp = SpriteAtlas.get(buildGhost.buildingType.spriteId)
+            val dw = (buildGhost.buildingType.spriteId.widthPx * zoom).roundToInt().coerceAtLeast(16)
+            val dh = (buildGhost.buildingType.spriteId.heightPx * zoom).roundToInt().coerceAtLeast(16)
+            val tint = if (buildGhost.valid) Color(0xFF6DD47E) else Color(0xFFE05246)
+            val fp = buildGhost.buildingType.gridFootprint * zoom
+            drawCircle(tint.copy(alpha = 0.22f), fp, sc)
+            drawCircle(tint, fp, sc, style = Stroke(width = 2.5f))
+            drawImage(
+                image = bmp,
+                dstOffset = IntOffset((sc.x - dw * 0.5f).roundToInt(), (sc.y - dh * 0.5f).roundToInt()),
+                dstSize = IntSize(dw, dh),
+                alpha = 0.72f,
+                filterQuality = FilterQuality.None,
+            )
+        }
+
+        // 11. Subtle atmospheric edge vignette (intensifies near corruption & higher Global Infestation Third!)
+        val nestDist = WrapMath.distance(camera.x, camera.y, snapshot.nestPos.first, snapshot.nestPos.second, worldW, worldH)
+        val dreadRatio = (1f - (nestDist / 1200f)).coerceIn(0f, 1f)
+        val thirdBoost = snapshot.infestationThird.ordinal * 0.08f
+        val vigColor = Color(
+            red = 0.04f + dreadRatio * 0.05f + thirdBoost * 0.4f,
+            green = 0.05f + dreadRatio * 0.09f + thirdBoost * 0.25f,
+            blue = 0.04f + dreadRatio * 0.05f + thirdBoost * 0.35f,
+            alpha = (0.26f + dreadRatio * 0.16f + thirdBoost).coerceAtMost(0.56f),
+        )
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, vigColor),
+                center = Offset(halfW, halfH),
+                radius = size.maxDimension * 0.65f,
+            ),
+        )
+
+        // 12. Box-select marquee
+        val bs = dragStartScreen
+        val be = dragEndScreen
+        if (bs != null && be != null && mode == InteractionMode.BOX_SELECT) {
+            val left = min(bs.x, be.x)
+            val top = min(bs.y, be.y)
+            val w = abs(be.x - bs.x)
+            val h = abs(be.y - bs.y)
+            drawRect(Color(0x33B4CC82), Offset(left, top), Size(w, h))
+            drawRect(Color(0xFFB4CC82), Offset(left, top), Size(w, h), style = Stroke(width = 2.2f))
+        }
+    }
+}
+
+private fun DrawScope.drawEnvironmentalLandmarks(
+    snapshot: SimSnapshot,
+    toScreen: (Float, Float) -> Offset,
+    zoom: Float,
+    trees: List<TreeCluster>,
+) {
+    // Dirt road spine connecting HQ -> Colony -> Outpost
+    val hq = toScreen(snapshot.hqPos.first, snapshot.hqPos.second)
+    val col = toScreen(snapshot.colonyPos.first, snapshot.colonyPos.second)
+    val out = toScreen(2480f, 780f)
+    val dHqCol = WrapMath.distance(snapshot.hqPos.first, snapshot.hqPos.second, snapshot.colonyPos.first, snapshot.colonyPos.second, snapshot.worldWidth, snapshot.worldHeight)
+    if (dHqCol < 2200f) {
+        val hqToCol = Offset(
+            hq.x + WrapMath.delta(snapshot.hqPos.first, snapshot.colonyPos.first, snapshot.worldWidth) * zoom,
+            hq.y + WrapMath.delta(snapshot.hqPos.second, snapshot.colonyPos.second, snapshot.worldHeight) * zoom,
+        )
+        drawLine(Color(0xFF423929), hq, hqToCol, strokeWidth = 42f * zoom, cap = StrokeCap.Round)
+        drawLine(Color(0xFF544731), hq, hqToCol, strokeWidth = 24f * zoom, cap = StrokeCap.Round)
+    }
+    val colToOut = Offset(
+        col.x + WrapMath.delta(snapshot.colonyPos.first, 2480f, snapshot.worldWidth) * zoom,
+        col.y + WrapMath.delta(snapshot.colonyPos.second, 780f, snapshot.worldHeight) * zoom,
+    )
+    drawLine(Color(0xFF3E3528), col, colToOut, strokeWidth = 30f * zoom, cap = StrokeCap.Round)
+    drawLine(Color(0xFF4E4332), col, colToOut, strokeWidth = 16f * zoom, cap = StrokeCap.Round)
+
+    // Concrete apron under player HQ pocket
+    val basePad = toScreen(512f, 2560f)
+    drawRect(
+        color = Color(0x553B4039),
+        topLeft = Offset(basePad.x - 190f * zoom, basePad.y - 110f * zoom),
+        size = Size(380f * zoom, 220f * zoom),
+    )
+
+    // Muted marsh/water ponds flanking colony (echoing concept target atmosphere!)
+    val pond1 = toScreen(1340f, 1360f)
+    drawOval(Color(0xFF1F353A), Offset(pond1.x - 110f * zoom, pond1.y - 55f * zoom), Size(220f * zoom, 110f * zoom))
+    drawOval(Color(0xFF284850), Offset(pond1.x - 84f * zoom, pond1.y - 38f * zoom), Size(168f * zoom, 76f * zoom))
+    val pond2 = toScreen(1910f, 1390f)
+    drawOval(Color(0xFF1C3034), Offset(pond2.x - 95f * zoom, pond2.y - 50f * zoom), Size(190f * zoom, 100f * zoom))
+    drawOval(Color(0xFF254248), Offset(pond2.x - 68f * zoom, pond2.y - 34f * zoom), Size(136f * zoom, 68f * zoom))
+
+    // Dark pixel crop plot accents near Colony Farm
+    val farm = toScreen(1680f, 1420f)
+    for (r in 0..3) {
+        drawRect(Color(0xFF2E4226), Offset(farm.x - 75f * zoom, farm.y + (r * 14f - 28f) * zoom), Size(150f * zoom, 8f * zoom))
+    }
+
+    // Scattered tree canopy pockets
+    for (t in trees) {
+        val sc = toScreen(t.x, t.y)
+        val r = t.r * zoom
+        if (sc.x < -r * 2f || sc.x > size.width + r * 2f || sc.y < -r * 2f || sc.y > size.height + r * 2f) continue
+        drawCircle(Color(0x44000000), r * 1.05f, Offset(sc.x + 5f * zoom, sc.y + 6f * zoom))
+        val colTree = when (t.shade) {
+            0 -> Color(0xFF1C2919)
+            1 -> Color(0xFF21311E)
+            else -> Color(0xFF182415)
+        }
+        val hiTree = Color(0xFF2E4427)
+        drawCircle(colTree, r, sc)
+        drawCircle(hiTree, r * 0.62f, Offset(sc.x - r * 0.18f, sc.y - r * 0.2f))
+    }
+    // Keep unused ref clean if needed
+    if (out.x < -99999f) return
+}
+
+private fun DrawScope.drawCorruptionPatch(
+    patch: CorruptionPatch,
+    center: Offset,
+    zoom: Float,
+    pulse: Float,
+    simTimeSec: Float,
+) {
+    val r = patch.radius * zoom
+    // Deep bruised violet/brown biomass pool
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xDD401E36).copy(alpha = patch.intensity),
+                Color(0xBB3A2218).copy(alpha = patch.intensity * 0.85f),
+                Color(0x662B1A22).copy(alpha = patch.intensity * 0.55f),
+                Color.Transparent,
+            ),
+            center = center,
+            radius = r * 1.15f,
+        ),
+        radius = r * 1.15f,
+        center = center,
+    )
+
+    // Radiating creeping flesh tendrils (deterministic per patch seed)
+    val rng = Random(patch.seed)
+    val tendrilCount = 10 + (patch.intensity * 8).toInt()
+    for (i in 0 until tendrilCount) {
+        val baseAngle = (i.toFloat() / tendrilCount) * Math.PI.toFloat() * 2f + (rng.nextFloat() - 0.5f) * 0.35f
+        val len = r * (0.72f + rng.nextFloat() * 0.62f)
+        val midAngle = baseAngle + (rng.nextFloat() - 0.5f) * 0.55f
+        val pMid = Offset(center.x + cos(midAngle) * len * 0.55f, center.y + sin(midAngle) * len * 0.55f)
+        val pEnd = Offset(center.x + cos(baseAngle) * len, center.y + sin(baseAngle) * len)
+        drawLine(Color(0xBB4A2237), center, pMid, strokeWidth = (8f * zoom * patch.intensity).coerceAtLeast(3f), cap = StrokeCap.Round)
+        drawLine(Color(0xAA6B3E61), pMid, pEnd, strokeWidth = (4.5f * zoom * patch.intensity).coerceAtLeast(2f), cap = StrokeCap.Round)
+        drawLine(Color(0x887BE83A), pMid, pEnd, strokeWidth = 1.3f * zoom.coerceAtLeast(0.8f), cap = StrokeCap.Round)
+    }
+
+    // Pulsing toxic-green pustule glow sacs
+    repeat(5) { idx ->
+        val a = idx * 1.3f + patch.seed * 0.1f
+        val d = r * (0.18f + (idx % 3) * 0.22f)
+        val sx = center.x + cos(a).toFloat() * d
+        val sy = center.y + sin(a).toFloat() * d
+        val sacR = (10f + idx * 3f + pulse * 4f) * zoom * 0.85f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xCC9BFF5A), Color(0x557BE83A), Color.Transparent),
+                center = Offset(sx, sy),
+                radius = sacR * 1.9f,
+            ),
+            radius = sacR * 1.9f,
+            center = Offset(sx, sy),
+        )
+        drawCircle(Color(0xFF83D946), sacR * 0.42f, Offset(sx, sy))
+    }
+    if (simTimeSec < -1f) return
+}
+
+private fun DrawScope.drawEntityCorruptionAura(
+    center: Offset,
+    radiusPx: Float,
+    entityId: Int,
+    pulse: Float,
+    ratio: Float,
+) {
+    val r = radiusPx * (1.85f + ratio * 0.5f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x996B3E61), Color(0x557BE83A), Color.Transparent),
+            center = center,
+            radius = r,
+        ),
+        radius = r,
+        center = center,
+    )
+    for (i in 0..5) {
+        val a = i * 1.05f + entityId * 0.4f
+        val ex = center.x + cos(a) * r * (0.72f + pulse * 0.1f)
+        val ey = center.y + sin(a) * r * (0.72f + pulse * 0.1f)
+        drawLine(Color(0xAA7BE83A), center, Offset(ex, ey), strokeWidth = 2f, cap = StrokeCap.Round)
+    }
+}
+
+private fun DrawScope.drawEntity(
+    e: SimEntity,
+    rawCenter: Offset,
+    zoom: Float,
+    pulse: Float,
+    simTimeSec: Float,
+    staffCount: Int,
+) {
+    val isMobileVisual = e.kind == EntityKind.MARINE_SQUAD ||
+        e.kind == EntityKind.UNSC_COMBAT_UNIT ||
+        e.kind == EntityKind.CIVILIAN ||
+        e.kind == EntityKind.PASSIVE_VEHICLE ||
+        e.kind == EntityKind.FLOOD_INFECTION ||
+        e.kind == EntityKind.FLOOD_COMBAT ||
+        e.kind == EntityKind.FLOOD_CARRIER ||
+        e.kind == EntityKind.FLOOD_PURE_FORM ||
+        e.kind == EntityKind.FLOOD_JUGGERNAUT
+    val displayBoost = if (isMobileVisual) PlaceholderTuning.BATTLEFIELD_MOBILE_DISPLAY_SCALE else 1f
+    val spriteW = e.spriteId.widthPx * zoom * displayBoost
+    val spriteH = e.spriteId.heightPx * zoom * displayBoost
+    val scaled = if (e.kind == EntityKind.FLOOD_NEST) 1.12f + pulse else 1f
+    val dw = (spriteW * scaled).roundToInt().coerceAtLeast(12)
+    val dh = (spriteH * scaled).roundToInt().coerceAtLeast(12)
+
+    // Rusted-Warfare style air layer elevation shadow & gentle hover bob
+    val isAir = e.isAirUnit()
+    val hoverBob = if (isAir) sin(simTimeSec * 4.2f + e.id * 1.3f) * 3.5f * zoom else 0f
+    val center = if (isAir) Offset(rawCenter.x, rawCenter.y - 6f * zoom + hoverBob) else rawCenter
+
+    val teamColor = when (e.faction) {
+        Faction.UNSC -> Color(0xFFB4CC82)
+        Faction.PASSIVE -> Color(0xFF5FA8D3)
+        Faction.FLOOD -> Color(0xFF7BE83A)
+    }
+
+    if (isAir) {
+        drawCircle(
+            color = Color(0x4D000000),
+            radius = (e.radius * 0.85f) * zoom,
+            center = Offset(rawCenter.x + 12f * zoom, rawCenter.y + 14f * zoom),
+        )
+    }
+
+    if (e.selected) {
+        drawCircle(Color(0x36B4CC82), (e.radius + 7f) * zoom, center)
+        drawCircle(Color(0xFFE6F4A8), (e.radius + 7f) * zoom, center, style = Stroke(width = 2.4f))
+    } else {
+        drawCircle(teamColor.copy(alpha = 0.28f), (e.radius + 2f) * zoom, center, style = Stroke(width = 1.2f))
+    }
+
+    val bitmap = when {
+        e.isInfestedConversion -> SpriteAtlas.getInfested(e.spriteId, stage = 3)
+        e.infestationProgress > 0.65f -> SpriteAtlas.getInfested(e.spriteId, stage = 2)
+        e.infestationProgress > 0.2f -> SpriteAtlas.getInfested(e.spriteId, stage = 1)
+        else -> SpriteAtlas.get(e.spriteId)
+    }
+
+    val shouldRotate = (e.kind != EntityKind.PASSIVE_BUILDING &&
+        e.kind != EntityKind.FLOOD_NEST &&
+        (e.kind != EntityKind.UNSC_BUILDING || e.buildingType == BuildingType.TURRET))
+    if (shouldRotate) {
+        rotate(degrees = e.angleDeg, pivot = center) {
+            drawImage(
+                image = bitmap,
+                dstOffset = IntOffset((center.x - dw * 0.5f).roundToInt(), (center.y - dh * 0.5f).roundToInt()),
+                dstSize = IntSize(dw, dh),
+                filterQuality = FilterQuality.None,
+            )
+            if (e.muzzleFlashTimer > 0f) {
+                drawCircle(Color(0xFFFFEE99), 4.5f * zoom, Offset(center.x, center.y - dh * 0.5f))
+            }
+        }
+    } else {
+        drawImage(
+            image = bitmap,
+            dstOffset = IntOffset((center.x - dw * 0.5f).roundToInt(), (center.y - dh * 0.5f).roundToInt()),
+            dstSize = IntSize(dw, dh),
+            filterQuality = FilterQuality.None,
+        )
+    }
+
+    if (e.hitFlashTimer > 0f) {
+        drawCircle(Color(0x99FFFFFF), e.radius * zoom * 0.78f, center)
+    }
+
+    val barW = (e.radius * 2f * zoom).coerceIn(24f, 76f)
+    val barH = 4.2f
+    val barX = center.x - barW * 0.5f
+    val barY = center.y - max(spriteW, spriteH) * 0.5f - 9f
+    if (e.selected || e.hp < e.maxHp || e.kind == EntityKind.FLOOD_NEST || e.isCombatPlayerUnit) {
+        val ratio = (e.hp / e.maxHp).coerceIn(0f, 1f)
+        drawRect(Color(0xCC0D110E), Offset(barX - 1f, barY - 1f), Size(barW + 2f, barH + 2f))
+        drawRect(teamColor, Offset(barX, barY), Size(barW * ratio, barH))
+        // Crisp team marker pip left of health bar (Copy Block 3)
+        drawCircle(teamColor, radius = 2.8f, center = Offset(barX - 5f, barY + barH * 0.5f))
+        drawCircle(Color(0xFF0E120F), radius = 2.8f, center = Offset(barX - 5f, barY + barH * 0.5f), style = Stroke(width = 0.8f))
+    }
+
+    // Active production queue progress bar directly on factory buildings
+    if (e.isProducer && e.productionQueue.isNotEmpty()) {
+        val prodY = center.y + max(spriteW, spriteH) * 0.5f + 3f
+        val ratio = e.productionQueue.first().progressRatio
+        drawRect(Color(0xCC0D110E), Offset(barX - 1f, prodY - 1f), Size(barW + 2f, 5f))
+        drawRect(Color(0xFFF2B63D), Offset(barX, prodY), Size(barW * ratio, 3.2f))
+    }
+
+    // Civilian staffing pips on Mine/Reactor/Factories
+    val maxStaff = e.buildingType?.maxStaff ?: 0
+    if (e.kind == EntityKind.UNSC_BUILDING && maxStaff > 0) {
+        for (i in 0 until maxStaff) {
+            val px = center.x - ((maxStaff - 1) * 5f) + i * 10f
+            val py = center.y + max(spriteW, spriteH) * 0.5f - 6f
+            drawCircle(
+                color = if (i < staffCount) Color(0xFF6DD47E) else Color(0xAA404842),
+                radius = 3.2f,
+                center = Offset(px, py),
+            )
+            drawCircle(Color(0xFF0E120F), 3.2f, Offset(px, py), style = Stroke(width = 0.8f))
+        }
+    }
+
+    // Claim progress bar (blue)
+    if (e.claimProgress > 0.01f && e.faction == Faction.PASSIVE) {
+        drawRect(Color(0xCC0D110E), Offset(barX - 1f, barY - 7f), Size(barW + 2f, 4f))
+        drawRect(Color(0xFF5FA8D3), Offset(barX, barY - 6f), Size(barW * e.claimProgress, 2.5f))
+    }
+
+    // Infestation growth bar (toxic green)
+    if (e.infestationProgress > 0.01f && !e.isInfestedConversion) {
+        drawRect(Color(0xCC0D110E), Offset(barX - 1f, barY + barH + 2f), Size(barW + 2f, 4f))
+        drawRect(Color(0xFF7BE83A), Offset(barX, barY + barH + 3f), Size(barW * e.infestationProgress, 2.5f))
+    }
+}
+
+/**
+ * Metallic-framed interactive wrapped tactical minimap showing terrain roads,
+ * horror Flood corruption blotches, Player SW, Passive Colony Center, Flood Nest NE.
+ */
+@Composable
+fun TacticalMinimap(
+    snapshot: SimSnapshot,
+    camera: CameraState,
+    onJumpToWorld: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(116.dp)
+            .background(Color(0xEE101410), MaterialTheme.shapes.small)
+            .border(1.5.dp, Color(0xFF4A5648), MaterialTheme.shapes.small)
+            .padding(3.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(snapshot.worldWidth, snapshot.worldHeight) {
+                    detectTapGestures { pos ->
+                        val wx = (pos.x / size.width).coerceIn(0f, 1f) * snapshot.worldWidth
+                        val wy = (pos.y / size.height).coerceIn(0f, 1f) * snapshot.worldHeight
+                        onJumpToWorld(wx, wy)
+                    }
+                },
+        ) {
+            drawRect(Color(0xFF1D261A))
+            val sx = size.width / snapshot.worldWidth
+            val sy = size.height / snapshot.worldHeight
+
+            // Subtle dirt road on minimap
+            drawLine(
+                Color(0xFF4C4332),
+                Offset(snapshot.hqPos.first * sx, snapshot.hqPos.second * sy),
+                Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
+                strokeWidth = 2f,
+            )
+
+            // Horror Flood corruption glow blotches on minimap
+            for (p in snapshot.corruptionPatches) {
+                drawCircle(
+                    color = Color(0x667BE83A),
+                    radius = (p.radius * sx).coerceAtLeast(4f),
+                    center = Offset(p.x * sx, p.y * sy),
+                )
+            }
+
+            for (e in snapshot.entities) {
+                if (!e.alive) continue
+                val col = when (e.faction) {
+                    Faction.UNSC -> Color(0xFFB4CC82)
+                    Faction.PASSIVE -> Color(0xFF5FA8D3)
+                    Faction.FLOOD -> Color(0xFF7BE83A)
+                }
+                val r = when {
+                    e.kind == EntityKind.FLOOD_NEST -> 4.6f
+                    e.kind == EntityKind.UNSC_BUILDING || e.kind == EntityKind.PASSIVE_BUILDING -> 2.8f
+                    else -> 1.8f
+                }
+                drawCircle(col, r, Offset(e.x * sx, e.y * sy))
+            }
+            val cx = WrapMath.wrap(camera.x, snapshot.worldWidth) * sx
+            val cy = WrapMath.wrap(camera.y, snapshot.worldHeight) * sy
+            drawRect(
+                color = Color(0xDDFFFFFF),
+                topLeft = Offset(cx - 11f, cy - 8f),
+                size = Size(22f, 16f),
+                style = Stroke(width = 1.4f),
+            )
+        }
+    }
+}
