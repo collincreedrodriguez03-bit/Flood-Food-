@@ -135,6 +135,8 @@ data class SpaceActor(
     val isPersistentShip: Boolean = false,
     // Bug 41: hostile Flood actors start hidden until detected by relay/fleet vision/scouting Ring
     var detectedByPlayer: Boolean = (faction != Faction.FLOOD),
+    // Bug 44: real surface units carried into orbit by a Pelican/transport
+    var cargoUnits: List<SimEntity> = emptyList(),
 )
 
 data class SpaceTracerEffect(
@@ -206,6 +208,10 @@ data class SpaceSimSnapshot(
     val group2Count: Int = 0,
     val floodDiscovered: Boolean = false,
     val detectedFloodSpaceActors: Int = 0,
+    // Bug 44: selected orbital transport cargo info for Land + Unload
+    val selectedSpaceCargoCount: Int = 0,
+    val selectedSpaceCargoLabels: List<String> = emptyList(),
+    val selectedSpaceCanLand: Boolean = false,
 )
 
 object SpaceCatalog {

@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">Flood Food</string>
-    <string name="badge_slice_one">BUILD 1.0.12</string>
+    <string name="badge_slice_one">BUILD 1.0.13</string>
     <string name="badge_placeholder_tuning">PLACEHOLDER TUNING</string>
-    <string name="action_play_slice">DEPLOY BUILD 1.0.12</string>
+    <string name="action_play_slice">DEPLOY BUILD 1.0.13</string>
     <string name="action_sprite_sheet">SPRITE SHEET (54+9)</string>
     <string name="action_unit_index">UNIT INDEX</string>
     <string name="action_how_to_play">HOW TO PLAY</string>

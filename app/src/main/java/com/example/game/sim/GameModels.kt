@@ -48,6 +48,7 @@ enum class OrderType {
     STAFF,
     PATROL,
     ESCORT,
+    EMBARK,
 }
 
 enum class GamePhase {
@@ -72,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.12"
+    const val BUILD_VERSION = "Build 1.0.13"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -181,7 +182,41 @@ object PlaceholderTuning {
     const val HQ_SUPPLY_TRICKLE = 0.35f // HQ alone will NOT snowball economy
     const val HQ_CREDIT_TRICKLE = 0.18f
     const val MAX_PRODUCTION_QUEUE = 5
+
+    // Bug 44: Orbital Salvo, Embark/Pelican transport & air dock constants [PH]
+    const val ORBITAL_SUPPORT_COOLDOWN_SEC = 12f // [PH] seconds between orbital salvos
+    const val ORBITAL_SUPPORT_TIMEOUT_SEC = 10f // [PH] auto-cancel targeting mode timeout
+    const val ORBITAL_BLAST_RADIUS = 150f // [PH] world-unit blast radius
+    const val ORBITAL_SALVO_DAMAGE = 120f // [PH] damage per Flood hit
+    const val PELICAN_CARGO_CAPACITY = 4 // [PH] slots (infantry/civ=1, light vehicle=2)
+    const val EMBARK_RADIUS = 72f // [PH] boarding radius around Pelican
+    const val AIR_DOCK_RADIUS = 64f // [PH] airpad/HQ docking settle radius
 }
+
+sealed class OrbitalOrderResult {
+    data class Fired(val tx: Float, val ty: Float, val hits: Int) : OrbitalOrderResult()
+    data class Invalid(val reason: String) : OrbitalOrderResult()
+}
+
+data class CargoItemInfo(
+    val id: Int,
+    val displayName: String,
+    val spriteId: UnitSpriteId,
+    val weight: Int,
+)
+
+data class SelectedTransportInfo(
+    val entityId: Int,
+    val displayName: String,
+    val hp: Int,
+    val maxHp: Int,
+    val cargo: List<CargoItemInfo>,
+    val usedSlots: Int,
+    val capacity: Int,
+    val isDocked: Boolean,
+    val canLiftToOrbit: Boolean,
+    val canUnload: Boolean,
+)
 
 data class ProductionItem(
     val id: Int,
@@ -242,6 +277,10 @@ data class SimEntity(
     var controlGroup: Int? = null,
     var patrolWaypointIndex: Int = 0,
     var isFleeing: Boolean = false,
+    // Bug 44: Pelican / transport cargo & Rusted-Warfare air dock state
+    var embarkedCargo: List<SimEntity> = emptyList(),
+    var cargoCapacity: Int = 0,
+    var isAirDocked: Boolean = false,
     var alive: Boolean = true,
 ) {
     val canPlayerSelect: Boolean
@@ -283,6 +322,22 @@ data class SimEntity(
         }
 
     fun isAirUnit(): Boolean = UnitCatalog.specFor(spriteId)?.isAir == true
+
+    val isTransport: Boolean
+        get() = spriteId == UnitSpriteId.PELICAN || spriteId == UnitSpriteId.CIV_MEDEVAC_PELICAN
+
+    val cargoWeight: Int
+        get() = when {
+            kind == EntityKind.PASSIVE_VEHICLE -> 2
+            kind == EntityKind.UNSC_COMBAT_UNIT && !isAirUnit() -> 2
+            else -> 1
+        }
+
+    val cargoUsedSlots: Int
+        get() = embarkedCargo.sumOf { it.cargoWeight }
+
+    val canEmbarkInTransport: Boolean
+        get() = alive && faction == Faction.UNSC && isMovablePlayerUnit && !isAirUnit() && !isTransport
 }
 
 data class TracerEffect(
@@ -393,4 +448,8 @@ data class SimSnapshot(
     val floodDiscovered: Boolean = false,
     val ringFloodMass: Int = 0,
     val ringFloodStage: FloodStage = FloodStage.FERAL,
+    // Bug 44: Transport cargo panel & orbital radius telemetry
+    val selectedTransport: SelectedTransportInfo? = null,
+    val hasPlanetTransport: Boolean = false,
+    val orbitalBlastRadius: Float = PlaceholderTuning.ORBITAL_BLAST_RADIUS,
 )

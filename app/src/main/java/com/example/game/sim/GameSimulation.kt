@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.12).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.13).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -171,6 +171,14 @@ class GameSimulation(
         m2.controlGroup = 1
         m1.orderType = OrderType.IDLE
         m2.orderType = OrderType.IDLE
+
+        // Bug 44 [PH]: 1 starter landed Pelican transport docked near HQ so Embark/Orbit/Unload is immediately testable
+        UnitCatalog.specFor(UnitSpriteId.PELICAN)?.let { pelicanSpec ->
+            val pelican = spawnCombatUnit(pelicanSpec, hqPos.first - 68f, hqPos.second - 96f, selected = false)
+            pelican.orderType = OrderType.IDLE
+            pelican.isAirDocked = true
+            pelican.cargoCapacity = PlaceholderTuning.PELICAN_CARGO_CAPACITY
+        }
 
         // 5 civilian workers visibly staffing Mine, Reactor & HQ (Group 2)
         val c1 = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, 384f, 2624f)
@@ -431,6 +439,9 @@ class GameSimulation(
             hp = spec.maxHp,
             maxHp = spec.maxHp,
             selected = selected,
+            cargoCapacity = if (spec.spriteId == UnitSpriteId.PELICAN || spec.spriteId == UnitSpriteId.CIV_MEDEVAC_PELICAN) {
+                PlaceholderTuning.PELICAN_CARGO_CAPACITY
+            } else 0,
         )
         entities.add(e)
         return e
@@ -1499,7 +1510,7 @@ class GameSimulation(
 
         // 3. Free-steering wrapped Space navigation for ALL Space actors (Move, Attack, Hold, Patrol, Escort, Dock)
         val finished = mutableListOf<SpaceActor>()
-        for (actor in spaceActors) {
+        for (actor in spaceActors.toList()) {
             if (!actor.alive) {
                 finished.add(actor)
                 continue
@@ -1942,16 +1953,32 @@ class GameSimulation(
         return count
     }
 
-    fun orderOrbitalSupportAt(wx: Float, wy: Float): Boolean {
-        if (playerSpaceVehicles <= 0 || orbitalSupportCooldownSec > 0f) return false
+    /**
+     * Bug 44: Strict Orbital Salvo validation — rejects non-finite, out-of-bounds, cooldown,
+     * and no-fleet taps with explicit feedback. Works with ANY or NO unit selected.
+     */
+    fun orderOrbitalSupportWithResult(wx: Float, wy: Float): OrbitalOrderResult {
+        if (!wx.isFinite() || !wy.isFinite()) {
+            return OrbitalOrderResult.Invalid("INVALID TARGET COORDINATES")
+        }
+        if (playerSpaceVehicles <= 0) {
+            return OrbitalOrderResult.Invalid("NO FLEET IN ORBIT — BUILD SHIP AT AIRPAD [PH]")
+        }
+        if (orbitalSupportCooldownSec > 0f) {
+            val sec = kotlin.math.ceil(orbitalSupportCooldownSec).toInt().coerceAtLeast(1)
+            return OrbitalOrderResult.Invalid("ORBITAL COOLDOWN ${sec}s [PH]")
+        }
+        if (wx < 0f || wx > worldWidth || wy < 0f || wy > worldHeight) {
+            return OrbitalOrderResult.Invalid("INVALID TARGET: OUTSIDE ARENA")
+        }
         val tx = ArenaMath.clampAxis(wx, worldWidth, 24f)
         val ty = ArenaMath.clampAxis(wy, worldHeight, 24f)
-        orbitalSupportCooldownSec = 12f
-        val blastRadius = 150f
+        orbitalSupportCooldownSec = PlaceholderTuning.ORBITAL_SUPPORT_COOLDOWN_SEC
+        val blastRadius = PlaceholderTuning.ORBITAL_BLAST_RADIUS
         var hits = 0
-        entities.filter { it.alive && it.faction == Faction.FLOOD }.forEach { f ->
+        entities.toList().filter { it.alive && it.faction == Faction.FLOOD }.forEach { f ->
             if (ArenaMath.distance(tx, ty, f.x, f.y) <= blastRadius + f.radius) {
-                f.hp -= 120f
+                f.hp -= PlaceholderTuning.ORBITAL_SALVO_DAMAGE
                 f.hitFlashTimer = 0.25f
                 hits++
                 if (f.hp <= 0f) f.alive = false
@@ -1960,6 +1987,226 @@ class GameSimulation(
         bursts.add(BurstEffect(tx, ty, blastRadius, 0xFF7BE8F8L, 0.72f, 0.72f))
         bursts.add(BurstEffect(tx, ty, blastRadius * 0.55f, 0xFFFFE082L, 0.55f, 0.55f))
         logEvent("ORBITAL", "Orbital fleet salvo struck (${tx.toInt()},${ty.toInt()}) — $hits hit(s)!", isAlert = true)
+        return OrbitalOrderResult.Fired(tx, ty, hits)
+    }
+
+    fun orderOrbitalSupportAt(wx: Float, wy: Float): Boolean =
+        orderOrbitalSupportWithResult(wx, wy) is OrbitalOrderResult.Fired
+
+    // ---------- Bug 44: Separate Embark / Unload / Lift-to-Orbit / Land / Air Dock ----------
+
+    fun findTransport(transportId: Int? = null): SimEntity? {
+        if (transportId != null) {
+            return entities.firstOrNull { it.id == transportId && it.alive && it.faction == Faction.UNSC && it.isTransport }
+        }
+        val selectedUnits = entities.filter { it.selected && it.canEmbarkInTransport }
+        val refX = selectedUnits.firstOrNull()?.x ?: hqPos.first
+        val refY = selectedUnits.firstOrNull()?.y ?: hqPos.second
+        return entities
+            .filter { it.alive && it.faction == Faction.UNSC && it.isTransport }
+            .minByOrNull { ArenaMath.distance(refX, refY, it.x, it.y) }
+    }
+
+    fun orderSelectedEmbark(transportId: Int? = null): String {
+        val transport = findTransport(transportId)
+            ?: return "NO PELICAN TRANSPORT ON PLANET"
+        val cap = transport.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
+        val remainingBefore = (cap - transport.cargoUsedSlots).coerceAtLeast(0)
+        if (remainingBefore <= 0) {
+            return "TRANSPORT FULL (${transport.cargoUsedSlots}/$cap) [PH]"
+        }
+        val candidates = entities.toList().filter { it.selected && it.canEmbarkInTransport && it.id != transport.id }
+        if (candidates.isEmpty()) {
+            return "SELECT CIVS, INFANTRY, OR VEHICLES FIRST"
+        }
+        var boardedNow = 0
+        var enRoute = 0
+        var skippedFull = 0
+        var projectedUsed = transport.cargoUsedSlots
+        for (unit in candidates) {
+            val weight = unit.cargoWeight
+            if (projectedUsed + weight > cap) {
+                skippedFull++
+                continue
+            }
+            projectedUsed += weight
+            val dist = ArenaMath.distance(unit.x, unit.y, transport.x, transport.y)
+            if (dist <= PlaceholderTuning.EMBARK_RADIUS + transport.radius) {
+                if (boardUnitIntoTransport(unit, transport)) boardedNow++
+            } else {
+                unit.orderType = OrderType.EMBARK
+                unit.targetEntityId = transport.id
+                unit.targetX = transport.x
+                unit.targetY = transport.y
+                unit.assignedBuildingId = null
+                unit.escortTargetId = null
+                enRoute++
+            }
+        }
+        return when {
+            boardedNow == 0 && enRoute == 0 && skippedFull > 0 ->
+                "NO ROOM IN ${transport.displayName.uppercase()} (${transport.cargoUsedSlots}/$cap) [PH]"
+            boardedNow > 0 && enRoute > 0 ->
+                "EMBARKED $boardedNow · $enRoute EN ROUTE (${transport.cargoUsedSlots}/$cap)"
+            boardedNow > 0 ->
+                "EMBARKED $boardedNow (${transport.cargoUsedSlots}/$cap) [PH]"
+            else ->
+                "$enRoute UNIT(S) MOVING TO EMBARK [PH]"
+        }
+    }
+
+    private fun boardUnitIntoTransport(unit: SimEntity, transport: SimEntity): Boolean {
+        if (!unit.alive || !transport.alive || !unit.canEmbarkInTransport) return false
+        val cap = transport.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
+        if (transport.cargoUsedSlots + unit.cargoWeight > cap) return false
+        val stored = unit.copy(
+            selected = false,
+            assignedBuildingId = null,
+            targetEntityId = null,
+            escortTargetId = null,
+            orderType = OrderType.IDLE,
+            alive = true,
+        )
+        transport.embarkedCargo = transport.embarkedCargo + stored
+        unit.selected = false
+        unit.assignedBuildingId = null
+        unit.alive = false
+        entities.removeAll { it.id == unit.id }
+        bursts.add(BurstEffect(transport.x, transport.y, transport.radius + 14f, 0xFF5FA8D3L, 0.35f, 0.35f))
+        logEvent("EMBARK", "${unit.displayName} boarded ${transport.displayName} (${transport.cargoUsedSlots}/$cap)")
+        return true
+    }
+
+    fun unloadTransportCargo(transportId: Int): Int {
+        val transport = findTransport(transportId) ?: return 0
+        if (transport.embarkedCargo.isEmpty()) return 0
+        val cargoList = transport.embarkedCargo.toList()
+        transport.embarkedCargo = emptyList()
+        cargoList.forEachIndexed { idx, stored ->
+            val angle = idx * (2f * Math.PI.toFloat() / cargoList.size.coerceAtLeast(1))
+            val spread = 38f + (idx / 6) * 20f
+            val ux = ArenaMath.clampAxis(transport.x + cos(angle) * spread, worldWidth, stored.radius + 12f)
+            val uy = ArenaMath.clampAxis(transport.y + sin(angle) * spread, worldHeight, stored.radius + 12f)
+            val restored = stored.copy(
+                x = ux,
+                y = uy,
+                targetX = ux,
+                targetY = uy,
+                orderType = OrderType.IDLE,
+                targetEntityId = null,
+                assignedBuildingId = null,
+                selected = false,
+                alive = true,
+            )
+            entities.add(restored)
+        }
+        bursts.add(BurstEffect(transport.x, transport.y, 44f, 0xFFB4CC82L, 0.45f, 0.45f))
+        logEvent("UNLOAD", "${transport.displayName} unloaded ${cargoList.size} unit(s)")
+        return cargoList.size
+    }
+
+    fun liftTransportToOrbit(transportId: Int): Boolean {
+        val transport = findTransport(transportId) ?: return false
+        val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId } ?: return false
+        val cargoSnapshot = transport.embarkedCargo.toList()
+        val cargoSummaryText = if (cargoSnapshot.isEmpty()) {
+            "Empty Pelican"
+        } else {
+            "${cargoSnapshot.size} unit(s): " + cargoSnapshot.joinToString(", ") { it.displayName }
+        }
+        val orbitX = WrapMath.wrap(activeLoc.x + 54f, SpaceCatalog.SPACE_WIDTH)
+        val orbitY = WrapMath.wrap(activeLoc.y - 72f, SpaceCatalog.SPACE_HEIGHT)
+        val spaceShip = SpaceActor(
+            id = nextSpaceActorId++,
+            kind = SpaceActorKind.UNSC_TRANSPORT,
+            faction = Faction.UNSC,
+            label = "Pelican (${cargoSnapshot.size})",
+            x = orbitX,
+            y = orbitY,
+            originId = activeLoc.id,
+            targetId = activeLoc.id,
+            spriteId = transport.spriteId,
+            cargoSummary = cargoSummaryText,
+            selected = true,
+            hp = transport.hp,
+            maxHp = transport.maxHp,
+            damage = 16f,
+            attackRange = 155f,
+            fireInterval = 0.85f,
+            orderType = SpaceOrderType.HOLD,
+            controlGroup = 1,
+            speed = 96f,
+            radius = 26f,
+            isPersistentShip = true,
+            cargoUnits = cargoSnapshot,
+        )
+        spaceActors.forEach { it.selected = false }
+        spaceActors.add(spaceShip)
+        fleetSpriteIds.add(transport.spriteId)
+        playerSpaceVehicles = fleetSpriteIds.size
+        transport.embarkedCargo = emptyList()
+        transport.alive = false
+        entities.removeAll { it.id == transport.id }
+        addSpaceAlert(activeLoc.id, "${transport.displayName} lifted to orbit (${cargoSnapshot.size} onboard)", isFlood = false)
+        logEvent("ORBIT", "${transport.displayName} lifted to orbit with ${cargoSnapshot.size} unit(s)", isAlert = true)
+        return true
+    }
+
+    fun landSpaceTransport(spaceActorId: Int? = null): Boolean {
+        val candidate = if (spaceActorId != null) {
+            spaceActors.firstOrNull {
+                it.id == spaceActorId && it.alive && it.faction == Faction.UNSC &&
+                    it.kind == SpaceActorKind.UNSC_TRANSPORT && it.isPersistentShip
+            }
+        } else {
+            spaceActors.firstOrNull {
+                it.alive && it.faction == Faction.UNSC && it.selected &&
+                    it.kind == SpaceActorKind.UNSC_TRANSPORT && it.isPersistentShip
+            } ?: spaceActors.firstOrNull {
+                it.alive && it.faction == Faction.UNSC && it.kind == SpaceActorKind.UNSC_TRANSPORT &&
+                    it.isPersistentShip && (it.spriteId == UnitSpriteId.PELICAN || it.cargoUnits.isNotEmpty())
+            }
+        } ?: return false
+
+        val spec = UnitCatalog.specFor(UnitSpriteId.PELICAN) ?: return false
+        val dropX = ArenaMath.clampAxis(hqPos.first - 68f, worldWidth, 40f)
+        val dropY = ArenaMath.clampAxis(hqPos.second - 96f, worldHeight, 40f)
+        val landed = spawnCombatUnit(spec, dropX, dropY, selected = true)
+        landed.hp = candidate.hp.coerceIn(1f, landed.maxHp)
+        landed.isAirDocked = true
+        landed.cargoCapacity = PlaceholderTuning.PELICAN_CARGO_CAPACITY
+        landed.embarkedCargo = candidate.cargoUnits.toList()
+        landed.orderType = OrderType.IDLE
+        entities.forEach { if (it.id != landed.id) it.selected = false }
+
+        candidate.cargoUnits = emptyList()
+        candidate.alive = false
+        spaceActors.removeAll { it.id == candidate.id }
+        val idx = fleetSpriteIds.indexOfFirst { it == candidate.spriteId }
+        if (idx >= 0) fleetSpriteIds.removeAt(idx)
+        playerSpaceVehicles = fleetSpriteIds.size
+        bursts.add(BurstEffect(dropX, dropY, 44f, 0xFF7BE8F8L, 0.45f, 0.45f))
+        logEvent("LAND", "Pelican landed with ${landed.embarkedCargo.size} unit(s) onboard!", isAlert = true)
+        addSpaceAlert(activeLocationId, "Pelican landed on ${strategicLocations.firstOrNull { it.id == activeLocationId }?.name ?: "planet"}", isFlood = false)
+        return true
+    }
+
+    fun toggleAirDock(entityId: Int): Boolean {
+        val air = entities.firstOrNull { it.id == entityId && it.alive && it.faction == Faction.UNSC && it.isAirUnit() }
+            ?: return false
+        air.isAirDocked = !air.isAirDocked
+        if (air.isAirDocked) {
+            val dock = entities.firstOrNull { it.alive && it.buildingType == BuildingType.AIRPAD }
+                ?: entities.firstOrNull { it.alive && it.buildingType == BuildingType.HQ }
+            if (dock != null) {
+                air.targetX = ArenaMath.clampAxis(dock.x - 68f, worldWidth, air.radius + 12f)
+                air.targetY = ArenaMath.clampAxis(dock.y - 76f, worldHeight, air.radius + 12f)
+            }
+            air.orderType = OrderType.IDLE
+        } else {
+            air.orderType = OrderType.IDLE
+        }
+        logEvent("AIR", "${air.displayName}: ${if (air.isAirDocked) "DOCKING" else "HOVERING"}")
         return true
     }
 
@@ -1979,6 +2226,19 @@ class GameSimulation(
         bursts.removeAll { it.ttl <= 0f }
 
         tickEntitiesPass(dt)
+        // Release surviving cargo if a transport is destroyed on the surface
+        val dyingTransports = entities.filter { !it.alive && it.embarkedCargo.isNotEmpty() }
+        for (dtp in dyingTransports) {
+            val survivors = dtp.embarkedCargo.toList()
+            dtp.embarkedCargo = emptyList()
+            survivors.forEachIndexed { idx, stored ->
+                val sx = ArenaMath.clampAxis(dtp.x + (idx % 2) * 20f - 10f, worldWidth, stored.radius + 8f)
+                val sy = ArenaMath.clampAxis(dtp.y + (idx / 2) * 20f - 10f, worldHeight, stored.radius + 8f)
+                entities.add(stored.copy(x = sx, y = sy, orderType = OrderType.IDLE, selected = false, alive = true))
+            }
+            logEvent("EVAC", "${dtp.displayName} destroyed — ${survivors.size} occupant(s) escaped", isAlert = true)
+        }
+
         entities.removeAll { !it.alive }
         syncActiveLocationStats()
 
@@ -2059,15 +2319,35 @@ class GameSimulation(
                                 }
                             }
                         }
+                        OrderType.EMBARK -> {
+                            val transport = findTransport(e.targetEntityId)
+                            if (transport == null) {
+                                e.targetEntityId = null
+                                e.orderType = OrderType.IDLE
+                            } else if (ArenaMath.distance(e.x, e.y, transport.x, transport.y) <= PlaceholderTuning.EMBARK_RADIUS + transport.radius) {
+                                if (!boardUnitIntoTransport(e, transport)) {
+                                    e.targetEntityId = null
+                                    e.orderType = OrderType.IDLE
+                                }
+                            } else {
+                                moveTowards(e, transport.x, transport.y, speed, dt)
+                            }
+                        }
                         OrderType.IDLE -> if (e.isAirUnit()) {
-                            // Rusted-Warfare style smooth hover-orbit / airpad dock drift when idle
-                            val dock = entities.firstOrNull { it.alive && it.buildingType == BuildingType.AIRPAD }
-                            val ax = dock?.x ?: e.targetX
-                            val ay = dock?.y ?: e.targetY
-                            val orbitAng = simTimeSec * 0.9f + e.id * 1.4f
-                            val ox = ArenaMath.clampAxis(ax + cos(orbitAng) * 44f, worldWidth, e.radius + 8f)
-                            val oy = ArenaMath.clampAxis(ay + sin(orbitAng) * 44f, worldHeight, e.radius + 8f)
-                            moveTowards(e, ox, oy, speed * 0.48f, dt)
+                            if (e.isAirDocked) {
+                                // Docked air unit settles gently with damped momentum so Embark/Lift is steady
+                                e.velocityX *= (1f - 5f * dt).coerceIn(0f, 1f)
+                                e.velocityY *= (1f - 5f * dt).coerceIn(0f, 1f)
+                            } else {
+                                // Rusted-Warfare style smooth hover-orbit / airpad dock drift when idle
+                                val dock = entities.firstOrNull { it.alive && it.buildingType == BuildingType.AIRPAD }
+                                val ax = dock?.x ?: e.targetX
+                                val ay = dock?.y ?: e.targetY
+                                val orbitAng = simTimeSec * 0.9f + e.id * 1.4f
+                                val ox = ArenaMath.clampAxis(ax + cos(orbitAng) * 44f, worldWidth, e.radius + 8f)
+                                val oy = ArenaMath.clampAxis(ay + sin(orbitAng) * 44f, worldHeight, e.radius + 8f)
+                                moveTowards(e, ox, oy, speed * 0.48f, dt)
+                            }
                         }
                         else -> Unit
                     }
@@ -2116,6 +2396,20 @@ class GameSimulation(
                             }
                         }
                     }
+                    OrderType.EMBARK -> {
+                        val transport = findTransport(e.targetEntityId)
+                        if (transport == null) {
+                            e.targetEntityId = null
+                            e.orderType = OrderType.IDLE
+                        } else if (ArenaMath.distance(e.x, e.y, transport.x, transport.y) <= PlaceholderTuning.EMBARK_RADIUS + transport.radius) {
+                            if (!boardUnitIntoTransport(e, transport)) {
+                                e.targetEntityId = null
+                                e.orderType = OrderType.IDLE
+                            }
+                        } else {
+                            moveTowards(e, transport.x, transport.y, PlaceholderTuning.SPEED_CIVILIAN, dt)
+                        }
+                    }
                     else -> {
                         if (e.spriteId == UnitSpriteId.CIV_MILITIA) {
                             val enemy = findNearestFlood(e, PlaceholderTuning.MILITIA_RANGE)
@@ -2142,6 +2436,20 @@ class GameSimulation(
                             e.orderType = OrderType.IDLE
                         } else if (ArenaMath.distance(e.x, e.y, ally.x, ally.y) > ally.radius + 54f) {
                             moveTowards(e, ally.x, ally.y, PlaceholderTuning.SPEED_VEHICLE, dt)
+                        }
+                    }
+                    OrderType.EMBARK -> {
+                        val transport = findTransport(e.targetEntityId)
+                        if (transport == null) {
+                            e.targetEntityId = null
+                            e.orderType = OrderType.IDLE
+                        } else if (ArenaMath.distance(e.x, e.y, transport.x, transport.y) <= PlaceholderTuning.EMBARK_RADIUS + transport.radius) {
+                            if (!boardUnitIntoTransport(e, transport)) {
+                                e.targetEntityId = null
+                                e.orderType = OrderType.IDLE
+                            }
+                        } else {
+                            moveTowards(e, transport.x, transport.y, PlaceholderTuning.SPEED_VEHICLE, dt)
                         }
                     }
                     else -> Unit
@@ -2551,12 +2859,14 @@ class GameSimulation(
     }
 
     private fun moveTowards(e: SimEntity, rawTx: Float, rawTy: Float, speed: Float, dt: Float): Boolean {
+        if (!rawTx.isFinite() || !rawTy.isFinite() || !e.x.isFinite() || !e.y.isFinite() || !dt.isFinite()) return true
         val margin = e.radius + 8f
         val tx = ArenaMath.clampAxis(rawTx, worldWidth, margin)
         val ty = ArenaMath.clampAxis(rawTy, worldHeight, margin)
         val dx = ArenaMath.delta(e.x, tx)
         val dy = ArenaMath.delta(e.y, ty)
         val dist = hypot(dx, dy)
+        if (!dist.isFinite()) return true
         if (e.isAirUnit()) {
             // Rusted-Warfare style smooth banked air momentum & deceleration clamped inside BOX ARENA
             if (dist <= 10f) {
@@ -2829,6 +3139,12 @@ class GameSimulation(
             group2Count = spaceActors.count { it.alive && it.faction == Faction.UNSC && it.controlGroup == 2 },
             floodDiscovered = anyFloodDiscovered,
             detectedFloodSpaceActors = detectedFloodActors,
+            selectedSpaceCargoCount = primarySpace?.cargoUnits?.size ?: 0,
+            selectedSpaceCargoLabels = primarySpace?.cargoUnits?.map { it.displayName }.orEmpty(),
+            selectedSpaceCanLand = primarySpace != null &&
+                primarySpace.kind == SpaceActorKind.UNSC_TRANSPORT &&
+                primarySpace.isPersistentShip &&
+                (primarySpace.spriteId == UnitSpriteId.PELICAN || primarySpace.cargoUnits.isNotEmpty()),
         )
 
         return SimSnapshot(
@@ -2892,6 +3208,23 @@ class GameSimulation(
             floodDiscovered = anyFloodDiscovered,
             ringFloodMass = if (activeLocationId == SpaceCatalog.ID_RING) floodMass else (ringState?.floodMass ?: ringLoc?.ringFloodMass ?: 0),
             ringFloodStage = if (activeLocationId == SpaceCatalog.ID_RING) floodStage else (ringState?.floodStage ?: FloodStage.FERAL),
+            selectedTransport = selected.singleOrNull()?.takeIf { it.isTransport }?.let { tp ->
+                val cap = tp.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
+                SelectedTransportInfo(
+                    entityId = tp.id,
+                    displayName = tp.displayName,
+                    hp = tp.hp.toInt(),
+                    maxHp = tp.maxHp.toInt(),
+                    cargo = tp.embarkedCargo.map { CargoItemInfo(it.id, it.displayName, it.spriteId, it.cargoWeight) },
+                    usedSlots = tp.cargoUsedSlots,
+                    capacity = cap,
+                    isDocked = tp.isAirDocked,
+                    canLiftToOrbit = tp.alive,
+                    canUnload = tp.embarkedCargo.isNotEmpty(),
+                )
+            },
+            hasPlanetTransport = entities.any { it.alive && it.faction == Faction.UNSC && it.isTransport },
+            orbitalBlastRadius = PlaceholderTuning.ORBITAL_BLAST_RADIUS,
         )
     }
 }

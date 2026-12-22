@@ -92,6 +92,7 @@ fun BattlefieldCanvas(
     onPanWorld: (Float, Float) -> Unit,
     onZoom: (Float) -> Unit,
     onViewportSizeChanged: (Float, Float) -> Unit = { _, _ -> },
+    orbitalPreviewWorld: Pair<Float, Float>? = null,
     modifier: Modifier = Modifier,
 ) {
     val groundTile = remember { SpriteAtlas.getGroundTile() }
@@ -404,6 +405,19 @@ fun BattlefieldCanvas(
                 drawText(gTag, topLeft = Offset(gx, gy))
             }
 
+            // Bug 44: Compact Pelican cargo badge when carrying embarked units
+            if (e.isTransport && (e.embarkedCargo.isNotEmpty() || e.selected)) {
+                val cap = e.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
+                val cTag = textMeasurer.measure(
+                    text = "CARGO ${e.cargoUsedSlots}/$cap",
+                    style = TextStyle(color = Color(0xFF7BE8F8), fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                )
+                val cx = sc.x - cTag.size.width * 0.5f
+                val cy = sc.y + e.radius * zoom * 0.72f + 4f
+                drawRect(Color(0xDD0E1518), Offset(cx - 3f, cy - 1f), Size(cTag.size.width + 6f, cTag.size.height + 2f))
+                drawText(cTag, topLeft = Offset(cx, cy))
+            }
+
             // Crisp diegetic building labels (HQ, Barracks, Reactor, Mine, Clinic, Warehouse...) — NOT debug overlays
             if (zoom >= 0.85f &&
                 (e.kind == EntityKind.UNSC_BUILDING && e.buildingType != BuildingType.WALL && e.buildingType != BuildingType.TURRET ||
@@ -487,6 +501,34 @@ fun BattlefieldCanvas(
                 alpha = 0.72f,
                 filterQuality = FilterQuality.None,
             )
+        }
+
+        // 10b. Bug 44: Orbital Salvo targeting reticle (distinct from Embark/Build modes)
+        if (mode == InteractionMode.ORBITAL_SUPPORT) {
+            val targetPt = orbitalPreviewWorld ?: (camera.x to camera.y)
+            val sc = toScreen(targetPt.first, targetPt.second)
+            val blastPx = snapshot.orbitalBlastRadius * zoom
+            val pulseAlpha = 0.65f + pulse * 0.35f
+            val reticleCol = Color(0xFF7BE8F8)
+            val warnCol = Color(0xFFFFD54F)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+            drawCircle(reticleCol.copy(alpha = 0.14f), blastPx, sc)
+            drawCircle(reticleCol.copy(alpha = pulseAlpha), blastPx, sc, style = Stroke(width = 3f, pathEffect = dash))
+            drawCircle(warnCol.copy(alpha = pulseAlpha), blastPx * 0.38f, sc, style = Stroke(width = 2f))
+            // Crosshair lines
+            val ch = blastPx * 0.55f
+            drawLine(warnCol, Offset(sc.x - ch, sc.y), Offset(sc.x - 12f, sc.y), strokeWidth = 2.2f)
+            drawLine(warnCol, Offset(sc.x + 12f, sc.y), Offset(sc.x + ch, sc.y), strokeWidth = 2.2f)
+            drawLine(warnCol, Offset(sc.x, sc.y - ch), Offset(sc.x, sc.y - 12f), strokeWidth = 2.2f)
+            drawLine(warnCol, Offset(sc.x, sc.y + 12f), Offset(sc.x, sc.y + ch), strokeWidth = 2.2f)
+            val label = textMeasurer.measure(
+                text = "ORBITAL SALVO · ${snapshot.orbitalBlastRadius.toInt()}r [PH]",
+                style = TextStyle(color = reticleCol, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            )
+            val lx = (sc.x - label.size.width * 0.5f).coerceIn(8f, (size.width - label.size.width - 8f).coerceAtLeast(8f))
+            val ly = (sc.y - blastPx - label.size.height - 8f).coerceIn(8f, (size.height - label.size.height - 8f).coerceAtLeast(8f))
+            drawRect(Color(0xDD0B1418), Offset(lx - 4f, ly - 2f), Size(label.size.width + 8f, label.size.height + 4f))
+            drawText(label, topLeft = Offset(lx, ly))
         }
 
         // 11. Subtle atmospheric edge vignette (intensifies near corruption & higher Global Infestation Third!)

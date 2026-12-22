@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.12` (`versionName = "1.0.12"`, `versionCode = 1012`)
+**Current Version:** `Build 1.0.13` (`versionName = "1.0.13"`, `versionCode = 1013`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -14,7 +14,9 @@ Planet and Space share unified RTS controls; only the layer and unit types diffe
 ### Planet / Ring (3200 × 3200 non-wrapping Box Arena)
 - **Select:** Tap a unit/building, drag a box in **Box** mode, or use **Army**, **Civs**, **G1**, **G2**.
 - **Move / Attack / Claim / Staff:** Tap terrain to move, tap Flood to attack, tap neutral colony structures to claim, or tap player buildings with civilians selected to staff (or use **Staff**).
-- **Contextual Commands (shown when units selected):** **Attack**, **Hold**, **Patrol**, **Escort**, **Claim**, **Orbital** (when a fleet is in orbit), **+G1**, **+G2**, **Clear**.
+- **Contextual Commands (shown when units selected):** **Attack**, **Hold**, **Patrol**, **Escort**, **Claim**, **Embark** (when a Pelican transport is on planet), **+G1**, **+G2**, **Clear**.
+- **Orbital Salvo (Bug 44, separate from Embark):** Always accessible from the primary dock even with **no unit selected** when a fleet is in orbit. Displays a targeting banner, pulsing blast reticle (`150r [PH]`), countdown (`10s [PH]` auto-cancel), explicit **Cancel** button, cooldown label (`Orb Xs`), and invalid-tap feedback (out-of-bounds / cooldown / no fleet).
+- **Embark / Pelican / Orbit (Bug 44, separate from Orbital Salvo):** Order selected civilians, infantry, or vehicles to a **Pelican** transport (capacity `4 slots [PH]`: infantry/civ = 1, vehicle = 2). Select the Pelican to inspect its **Cargo List**, toggle **Dock / Hover**, **Unload**, or **To Orbit** (transfers real carried units into Space). In Space, select a transport and tap **Land** to return cargo to the planet surface.
 - **Base Building:** Open **BUILD** to place HQ, Habitat, Mine, Reactor, Barracks, Vehicle Factory, Airpad, Turret, or Wall with ghost validation and confirm/cancel.
 - **Camera & Navigation:** Pinch zoom, `+` / `−` / Reset zoom, drag to pan, collapsible **MAP** minimap (tap-to-jump + HQ / Colony / Nest buttons), collapsible **LOG** event drawer.
 
@@ -52,6 +54,20 @@ Run from the repository root:
 ./gradlew :app:testDebugUnitTest
 ```
 
+## Crash & Log Capture Instructions (Bug 44)
+
+`GameViewModel` wraps the simulation tick loop, tap/order handlers, and 2-second travel transitions in safe `try/catch/finally` guards logged under tag **`FloodFoodCrashGuard`**. If a freeze, close, or recovery banner appears on a device or emulator:
+
+```bash
+# Live filter for Flood Food recovery logs & uncaught crashes
+adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
+
+# Save a crash/freeze snapshot to file while reproducing
+adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > flood_food_bug44_logcat.txt
+```
+
+Include: Build version (`Build 1.0.13`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+
 ## GitHub Workflow
 
 1. Create a focused branch for each build or bugfix batch (never mix unrequested features or balance changes).
@@ -59,6 +75,6 @@ Run from the repository root:
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.12 + Bug 41
+   Build 1.0.13 + Bug 44
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

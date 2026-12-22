@@ -50,6 +50,7 @@ import com.example.game.sim.BuildGhostState
 import com.example.game.sim.BuildingType
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.game.sim.SelectedBuildingInfo
+import com.example.game.sim.SelectedTransportInfo
 import com.example.game.sprites.SpriteAtlas
 import com.example.game.sprites.UnitSpriteId
 import com.example.ui.theme.AlertAmber
@@ -463,3 +464,127 @@ fun SelectedUnitPanel(
         }
     }
 }
+
+/**
+ * Bug 44: Dedicated Pelican/Transport cargo & Orbit panel (separate from Orbital Salvo!).
+ */
+@Composable
+fun SelectedTransportPanel(
+    info: SelectedTransportInfo,
+    onToggleDock: () -> Unit,
+    onLiftToOrbit: () -> Unit,
+    onUnloadCargo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = HudScrimStrong,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier
+            .widthIn(min = 240.dp, max = 380.dp)
+            .border(1.2.dp, PassiveBlue.copy(alpha = 0.85f), MaterialTheme.shapes.small)
+            .padding(8.dp)
+            .testTag("selected_transport_panel"),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${info.displayName.uppercase()} · ${if (info.isDocked) "DOCKED" else "HOVERING"}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = PassiveBlue,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "HP ${info.hp}/${info.maxHp} · Cargo ${info.usedSlots}/${info.capacity} slots [PH]",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (info.cargo.isEmpty()) {
+                Text(
+                    text = "Cargo empty. Select civs/infantry/vehicles & tap Embark.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    info.cargo.forEach { item ->
+                        Surface(
+                            color = PanelDark,
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier
+                                .border(1.dp, PassiveBlue.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                PixelIconPreview(spriteId = item.spriteId, sizeDp = 22)
+                                Text(
+                                    text = "${item.displayName} (${item.weight})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onToggleDock,
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("transport_dock_toggle"),
+                ) {
+                    Text(
+                        text = if (info.isDocked) "Hover" else "Dock",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onUnloadCargo,
+                    enabled = info.canUnload,
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("transport_unload_button"),
+                ) {
+                    Text(
+                        text = "Unload (${info.cargo.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                }
+                Button(
+                    onClick = onLiftToOrbit,
+                    enabled = info.canLiftToOrbit,
+                    colors = ButtonDefaults.buttonColors(containerColor = PassiveBlue, contentColor = VoidSlate),
+                    modifier = Modifier.weight(1.2f).height(48.dp).testTag("transport_lift_orbit_button"),
+                ) {
+                    Text(
+                        text = "To Orbit",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+

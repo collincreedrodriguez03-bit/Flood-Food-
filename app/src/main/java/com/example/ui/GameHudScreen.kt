@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PanTool
@@ -153,6 +154,13 @@ fun GameHudScreen(
     onTogglePatrol: () -> Unit = {},
     onOrderEscort: () -> Unit = {},
     onToggleOrbitalSupport: () -> Unit = {},
+    onCancelOrbitalSupport: () -> Unit = {},
+    onOrderEmbark: () -> Unit = {},
+    onUnloadTransport: () -> Unit = {},
+    onLiftTransportToOrbit: () -> Unit = {},
+    onLandTransport: () -> Unit = {},
+    onToggleAirDock: () -> Unit = {},
+    onDismissCrashNotice: () -> Unit = {},
     onToggleSpaceView: () -> Unit,
     onSelectSpaceLocation: (String) -> Unit,
     onStartSetSpaceRally: () -> Unit = {},
@@ -190,6 +198,7 @@ fun GameHudScreen(
                 onPanWorld = onPanWorld,
                 onZoom = onZoom,
                 onViewportSizeChanged = onViewportSizeChanged,
+                orbitalPreviewWorld = state.orbitalPreviewWorld,
                 modifier = Modifier.fillMaxSize().testTag("battlefield_canvas"),
             )
         } else {
@@ -340,13 +349,13 @@ fun GameHudScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .displayCutoutPadding()
-                .padding(top = 60.dp),
+                .padding(top = if (!inSpace && state.mode == InteractionMode.ORBITAL_SUPPORT) 114.dp else 60.dp),
         ) {
             Surface(
                 color = HudScrimStrong,
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier
-                    .widthIn(max = 260.dp)
+                    .widthIn(max = 310.dp)
                     .border(1.dp, UnscOliveBright.copy(alpha = 0.7f), MaterialTheme.shapes.small),
             ) {
                 Text(
@@ -357,6 +366,86 @@ fun GameHudScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
+            }
+        }
+
+        // --- Bug 44: Dedicated Orbital Salvo Targeting Banner (distinct from Embark!) ---
+        AnimatedVisibility(
+            visible = !inSpace && state.mode == InteractionMode.ORBITAL_SUPPORT,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .displayCutoutPadding()
+                .padding(top = 58.dp),
+        ) {
+            val secLeft = kotlin.math.ceil(state.orbitalTargetingRemainingSec).toInt().coerceAtLeast(1)
+            Surface(
+                color = Color(0xEE0E1A22),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .border(1.5.dp, PassiveBlue, MaterialTheme.shapes.small)
+                    .testTag("orbital_targeting_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Filled.RocketLaunch, contentDescription = null, tint = PassiveBlue, modifier = Modifier.size(18.dp))
+                    Column {
+                        Text(
+                            text = "ORBITAL SALVO · ${secLeft}s [PH]",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = PassiveBlue,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "Tap inside arena to fire · Radius ${snap.orbitalBlastRadius.toInt()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onCancelOrbitalSupport,
+                        modifier = Modifier.height(48.dp).testTag("orbital_cancel_button"),
+                    ) {
+                        Text("Cancel", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+        }
+
+        // --- Bug 44: Crash Guard Recovery Banner ---
+        AnimatedVisibility(
+            visible = state.crashRecoveryNotice != null,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .displayCutoutPadding()
+                .padding(top = 112.dp),
+        ) {
+            Surface(
+                color = Color(0xEE2B1614),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .border(1.5.dp, AlertRed, MaterialTheme.shapes.small)
+                    .testTag("crash_recovery_banner"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Filled.Warning, contentDescription = null, tint = AlertRed, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = state.crashRecoveryNotice.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                    )
+                    OutlinedButton(onClick = onDismissCrashNotice, modifier = Modifier.height(48.dp)) {
+                        Text("OK", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
 
@@ -568,6 +657,17 @@ fun GameHudScreen(
                     )
                 }
             } else {
+                // Bug 44: Dedicated Pelican/Transport cargo & Orbit panel when a transport is selected
+                if (!inSpace && snap.selectedTransport != null && !state.showBuildMenu) {
+                    SelectedTransportPanel(
+                        info = snap.selectedTransport,
+                        onToggleDock = onToggleAirDock,
+                        onLiftToOrbit = onLiftTransportToOrbit,
+                        onUnloadCargo = onUnloadTransport,
+                        modifier = Modifier.displayCutoutPadding().padding(start = 8.dp),
+                    )
+                }
+
                 // Building panel on Planet when building is selected
                 if (!inSpace && snap.selectedBuilding != null && !state.showBuildMenu) {
                     SelectedBuildingPanel(
@@ -627,14 +727,24 @@ fun GameHudScreen(
                         DockActionChip(label = "Patrol", icon = Icons.Filled.Explore, selected = activeMode == InteractionMode.PATROL, onClick = onTogglePatrol, testTag = "cmd_patrol")
                         DockActionChip(label = "Escort", icon = Icons.Filled.Shield, selected = false, onClick = onOrderEscort, testTag = "cmd_escort")
                         DockActionChip(label = if (inSpace) "Dock" else "Claim", icon = Icons.Filled.Flag, selected = false, onClick = onOrderClaimOrDock, testTag = "cmd_claim_or_dock")
-                        if (!inSpace && snap.hasSpaceFleet) {
+                        // Bug 44: Separate Embark order on Planet (distinct from Orbital Salvo!)
+                        if (!inSpace && snap.hasPlanetTransport && snap.selectedTransport == null) {
                             DockActionChip(
-                                label = if (snap.orbitalSupportReady) "Orbital" else "Orb ${snap.orbitalSupportCooldownSec.toInt()}s",
-                                icon = Icons.Filled.RocketLaunch,
-                                selected = state.mode == InteractionMode.ORBITAL_SUPPORT,
-                                enabled = snap.orbitalSupportReady || state.mode == InteractionMode.ORBITAL_SUPPORT,
-                                onClick = onToggleOrbitalSupport,
-                                testTag = "cmd_orbital_support",
+                                label = "Embark",
+                                icon = Icons.Filled.LocalShipping,
+                                selected = false,
+                                onClick = onOrderEmbark,
+                                testTag = "cmd_embark",
+                            )
+                        }
+                        // Bug 44: Space transport Land + Unload action with cargo count
+                        if (inSpace && snap.spaceState.selectedSpaceCanLand) {
+                            DockActionChip(
+                                label = if (snap.spaceState.selectedSpaceCargoCount > 0) "Land (${snap.spaceState.selectedSpaceCargoCount})" else "Land",
+                                icon = Icons.Filled.Public,
+                                selected = false,
+                                onClick = onLandTransport,
+                                testTag = "space_land_transport_button",
                             )
                         }
                         DockActionChip(label = "+G1", icon = Icons.Filled.Filter1, selected = false, onClick = { onAssignGroup(1) }, testTag = "cmd_assign_g1")
@@ -682,6 +792,20 @@ fun GameHudScreen(
                             testTag = "cmd_box_select",
                         )
                         if (!inSpace) {
+                            // Bug 44: Persistent Orbital Salvo button works with ANY or NO unit selected!
+                            val orbLabel = when {
+                                state.mode == InteractionMode.ORBITAL_SUPPORT -> "Cancel Orb"
+                                !snap.hasSpaceFleet -> "No Fleet"
+                                snap.orbitalSupportReady -> "Orbital"
+                                else -> "Orb ${kotlin.math.ceil(snap.orbitalSupportCooldownSec).toInt().coerceAtLeast(1)}s"
+                            }
+                            DockActionChip(
+                                label = orbLabel,
+                                icon = Icons.Filled.RocketLaunch,
+                                selected = state.mode == InteractionMode.ORBITAL_SUPPORT,
+                                onClick = onToggleOrbitalSupport,
+                                testTag = "cmd_orbital_support",
+                            )
                             DockActionChip(label = "Army (${snap.unscArmyCount})", icon = Icons.Filled.Shield, selected = false, onClick = onSelectArmy, testTag = "cmd_select_army")
                             DockActionChip(label = "Civs (${snap.unscCivilians})", icon = Icons.Filled.Groups, selected = false, onClick = onSelectCivs, testTag = "cmd_select_civs")
                             DockActionChip(label = "Staff", icon = Icons.Filled.Bolt, selected = false, onClick = onAutoStaff, testTag = "cmd_auto_staff")

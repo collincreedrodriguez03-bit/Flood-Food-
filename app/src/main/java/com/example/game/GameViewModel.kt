@@ -1,5 +1,6 @@
 package com.example.game
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.sim.ArenaMath
@@ -8,11 +9,13 @@ import com.example.game.sim.BuildingType
 import com.example.game.sim.GamePhase
 import com.example.game.sim.GameSimulation
 import com.example.game.sim.InteractionMode
+import com.example.game.sim.OrbitalOrderResult
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.game.sim.SimSnapshot
 import com.example.game.sim.SpaceCatalog
 import com.example.game.sim.WrapMath
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +71,10 @@ data class GameUiState(
     val transitionAlpha: Float = 0f,
     val transitionTitle: String? = null,
     val transitionSubtitle: String? = null,
+    // Bug 44: Orbital Salvo targeting timeout/reticle & crash recovery notice
+    val orbitalTargetingRemainingSec: Float = 0f,
+    val orbitalPreviewWorld: Pair<Float, Float>? = null,
+    val crashRecoveryNotice: String? = null,
 )
 
 class GameViewModel : ViewModel() {
@@ -116,15 +123,67 @@ class GameViewModel : ViewModel() {
                 }
 
                 val state = _uiState.value
-                if (state.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
-                    sim.tick(rawDt * state.speedMultiplier)
-                    val refreshedGhost = state.buildGhost?.let { g ->
-                        val check = sim.checkBuildPlacement(g.buildingType, g.worldX, g.worldY)
-                        g.copy(valid = check.valid, reason = check.reason)
+                // Bug 44: Auto-timeout Orbital Salvo targeting so player is never stuck
+                if (state.mode == InteractionMode.ORBITAL_SUPPORT && state.orbitalTargetingRemainingSec > 0f) {
+                    val remaining = state.orbitalTargetingRemainingSec - rawDt
+                    if (remaining <= 0f) {
+                        _uiState.update {
+                            it.copy(
+                                mode = InteractionMode.COMMAND,
+                                orbitalTargetingRemainingSec = 0f,
+                                orbitalPreviewWorld = null,
+                            )
+                        }
+                        showToast("ORBITAL TARGETING TIMED OUT [PH]")
+                    } else {
+                        _uiState.update { it.copy(orbitalTargetingRemainingSec = remaining) }
                     }
-                    _uiState.update { it.copy(snapshot = sim.snapshot(), buildGhost = refreshedGhost) }
+                }
+
+                if (state.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
+                    try {
+                        sim.tick(rawDt * state.speedMultiplier)
+                        val refreshedGhost = state.buildGhost?.let { g ->
+                            val check = sim.checkBuildPlacement(g.buildingType, g.worldX, g.worldY)
+                            g.copy(valid = check.valid, reason = check.reason)
+                        }
+                        _uiState.update { it.copy(snapshot = sim.snapshot(), buildGhost = refreshedGhost) }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        recordCrashGuard("sim_tick", t)
+                        try {
+                            if (sim.phase == GamePhase.PLAYING) sim.togglePause()
+                        } catch (_: Throwable) {
+                        }
+                        _uiState.update {
+                            it.copy(
+                                mode = InteractionMode.COMMAND,
+                                orbitalTargetingRemainingSec = 0f,
+                                orbitalPreviewWorld = null,
+                                crashRecoveryNotice = "Recovered from error (${t.javaClass.simpleName}). Paused safely.",
+                                snapshot = runCatching { sim.snapshot() }.getOrDefault(it.snapshot),
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    private fun recordCrashGuard(source: String, t: Throwable) {
+        runCatching {
+            Log.e("FloodFoodCrashGuard", "Build ${PlaceholderTuning.BUILD_VERSION} error in $source", t)
+        }
+        showToast("SAFE RECOVERY: $source (${t.javaClass.simpleName})")
+    }
+
+    private fun safeSimCall(source: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            recordCrashGuard(source, t)
+            runCatching { syncSnapshot() }
         }
     }
 
@@ -151,6 +210,9 @@ class GameViewModel : ViewModel() {
                 transitionAlpha = 0f,
                 transitionTitle = null,
                 transitionSubtitle = null,
+                orbitalTargetingRemainingSec = 0f,
+                orbitalPreviewWorld = null,
+                crashRecoveryNotice = null,
             )
         }
     }
@@ -166,6 +228,8 @@ class GameViewModel : ViewModel() {
                 rallyBuildingId = null,
                 mode = InteractionMode.COMMAND,
                 spaceMode = InteractionMode.COMMAND,
+                orbitalTargetingRemainingSec = 0f,
+                orbitalPreviewWorld = null,
             )
         }
     }
@@ -323,15 +387,116 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleOrbitalSupportMode() {
-        val snap = sim.snapshot()
-        if (!snap.orbitalSupportReady) {
-            showToast(if (snap.hasSpaceFleet) "ORBITAL COOLDOWN ${snap.orbitalSupportCooldownSec.toInt()}s" else "NO FLEET IN ORBIT")
-            return
+        safeSimCall("toggle_orbital") {
+            val state = _uiState.value
+            if (state.mode == InteractionMode.ORBITAL_SUPPORT) {
+                cancelOrbitalSupportMode()
+                return@safeSimCall
+            }
+            val snap = sim.snapshot()
+            if (!snap.hasSpaceFleet) {
+                showToast("NO FLEET IN ORBIT — BUILD SHIP AT AIRPAD [PH]")
+                return@safeSimCall
+            }
+            if (!snap.orbitalSupportReady) {
+                val sec = kotlin.math.ceil(snap.orbitalSupportCooldownSec).toInt().coerceAtLeast(1)
+                showToast("ORBITAL COOLDOWN ${sec}s [PH]")
+                return@safeSimCall
+            }
+            // Works with ANY or NO unit selected!
+            _uiState.update {
+                it.copy(
+                    mode = InteractionMode.ORBITAL_SUPPORT,
+                    buildGhost = null,
+                    showBuildMenu = false,
+                    orbitalTargetingRemainingSec = PlaceholderTuning.ORBITAL_SUPPORT_TIMEOUT_SEC,
+                    orbitalPreviewWorld = it.camera.x to it.camera.y,
+                )
+            }
+            showToast("ORBITAL READY — TAP ARENA TO FIRE [PH]")
         }
+    }
+
+    fun cancelOrbitalSupportMode(reason: String = "ORBITAL TARGETING CANCELED") {
         _uiState.update {
-            val next = if (it.mode == InteractionMode.ORBITAL_SUPPORT) InteractionMode.COMMAND else InteractionMode.ORBITAL_SUPPORT
-            if (next == InteractionMode.ORBITAL_SUPPORT) showToast("TAP BATTLEFIELD FOR ORBITAL SALVO")
-            it.copy(mode = next, buildGhost = null, showBuildMenu = false)
+            it.copy(
+                mode = if (it.mode == InteractionMode.ORBITAL_SUPPORT) InteractionMode.COMMAND else it.mode,
+                orbitalTargetingRemainingSec = 0f,
+                orbitalPreviewWorld = null,
+            )
+        }
+        showToast(reason)
+    }
+
+    fun dismissCrashNotice() {
+        _uiState.update { it.copy(crashRecoveryNotice = null) }
+    }
+
+    fun orderEmbarkToTransport() {
+        safeSimCall("embark_order") {
+            val msg = sim.orderSelectedEmbark()
+            showToast(msg)
+            syncSnapshot()
+        }
+    }
+
+    fun unloadSelectedTransport() {
+        safeSimCall("unload_transport") {
+            val transportId = sim.snapshot().selectedTransport?.entityId ?: sim.findTransport()?.id
+            if (transportId == null) {
+                showToast("NO TRANSPORT SELECTED")
+                return@safeSimCall
+            }
+            val count = sim.unloadTransportCargo(transportId)
+            showToast(if (count > 0) "UNLOADED $count UNIT(S)" else "CARGO HOLD EMPTY")
+            syncSnapshot()
+        }
+    }
+
+    fun liftSelectedTransportToOrbit() {
+        safeSimCall("lift_to_orbit") {
+            val transportId = sim.snapshot().selectedTransport?.entityId ?: sim.findTransport()?.id
+            if (transportId == null) {
+                showToast("NO PELICAN TRANSPORT TO LIFT")
+                return@safeSimCall
+            }
+            val ok = sim.liftTransportToOrbit(transportId)
+            showToast(if (ok) "PELICAN LIFTED TO ORBIT" else "LIFT TO ORBIT FAILED")
+            syncSnapshot()
+        }
+    }
+
+    fun landTransportFromSpace(spaceActorId: Int? = null) {
+        safeSimCall("land_transport") {
+            val ok = sim.landSpaceTransport(spaceActorId)
+            if (ok) {
+                _uiState.update {
+                    it.copy(
+                        viewLayer = ViewLayer.PLANET,
+                        spaceMode = InteractionMode.COMMAND,
+                        mode = InteractionMode.COMMAND,
+                        camera = clampPlanetCamera(CameraState(x = sim.hqPos.first - 20f, y = sim.hqPos.second - 90f, zoom = it.camera.zoom)),
+                        snapshot = sim.snapshot(),
+                    )
+                }
+                showToast("PELICAN LANDED NEAR HQ")
+            } else {
+                showToast("NO ORBITAL TRANSPORT READY TO LAND")
+                syncSnapshot()
+            }
+        }
+    }
+
+    fun toggleAirDockSelected() {
+        safeSimCall("toggle_air_dock") {
+            val id = sim.snapshot().selectedTransport?.entityId ?: sim.entities.firstOrNull { it.selected && it.isAirUnit() }?.id
+            if (id != null && sim.toggleAirDock(id)) {
+                val docked = sim.entities.firstOrNull { it.id == id }?.isAirDocked == true
+                showToast(if (docked) "AIR UNIT: DOCKED" else "AIR UNIT: HOVERING")
+                syncSnapshot()
+            } else {
+                showToast("SELECT AN AIR UNIT FIRST")
+            }
         }
     }
 
@@ -395,38 +560,49 @@ class GameViewModel : ViewModel() {
         val cargo = if (hasFleet) sim.prepareFleetCargoPreview() else null
         isTransitioning = true
         viewModelScope.launch {
-            val title = if (hasFleet) "TRANSIT TO ${loc.name.uppercase()}" else "SWITCHING TO ${loc.name.uppercase()}"
-            val sub = cargo ?: "Inspecting sector (2s orbital transition)"
-            // 2-second fade out -> switch -> fade in (LOCKED rule)
-            val halfMs = 1000L
-            val steps = 20
-            for (i in 1..steps) {
+            try {
+                val title = if (hasFleet) "TRANSIT TO ${loc.name.uppercase()}" else "SWITCHING TO ${loc.name.uppercase()}"
+                val sub = cargo ?: "Inspecting sector (2s orbital transition)"
+                // 2-second fade out -> switch -> fade in (LOCKED rule)
+                val halfMs = 1000L
+                val steps = 20
+                for (i in 1..steps) {
+                    _uiState.update {
+                        it.copy(
+                            transitionAlpha = (i.toFloat() / steps),
+                            transitionTitle = title,
+                            transitionSubtitle = sub,
+                        )
+                    }
+                    delay(halfMs / steps)
+                }
+                if (hasFleet || loc.id == sim.activeLocationId) {
+                    sim.travelToLocation(locationId)
+                }
                 _uiState.update {
                     it.copy(
-                        transitionAlpha = (i.toFloat() / steps),
-                        transitionTitle = title,
-                        transitionSubtitle = sub,
+                        viewLayer = ViewLayer.PLANET,
+                        snapshot = sim.snapshot(),
+                        orbitalTargetingRemainingSec = 0f,
+                        orbitalPreviewWorld = null,
+                        mode = InteractionMode.COMMAND,
+                        spaceMode = InteractionMode.COMMAND,
+                        camera = CameraState(x = sim.hqPos.first + 95f, y = sim.hqPos.second - 95f, zoom = PlaceholderTuning.ZOOM_DEFAULT),
                     )
                 }
-                delay(halfMs / steps)
+                for (i in steps downTo 0) {
+                    _uiState.update { it.copy(transitionAlpha = (i.toFloat() / steps)) }
+                    delay(halfMs / steps)
+                }
+                showToast(if (hasFleet) "LANDED: ${loc.name.uppercase()}" else "ACTIVE SECTOR: ${loc.name.uppercase()}")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                recordCrashGuard("travel_transition", t)
+            } finally {
+                _uiState.update { it.copy(transitionAlpha = 0f, transitionTitle = null, transitionSubtitle = null) }
+                isTransitioning = false
             }
-            if (hasFleet || loc.id == sim.activeLocationId) {
-                sim.travelToLocation(locationId)
-            }
-            _uiState.update {
-                it.copy(
-                    viewLayer = ViewLayer.PLANET,
-                    snapshot = sim.snapshot(),
-                    camera = CameraState(x = sim.hqPos.first + 95f, y = sim.hqPos.second - 95f, zoom = PlaceholderTuning.ZOOM_DEFAULT),
-                )
-            }
-            for (i in steps downTo 0) {
-                _uiState.update { it.copy(transitionAlpha = (i.toFloat() / steps)) }
-                delay(halfMs / steps)
-            }
-            _uiState.update { it.copy(transitionAlpha = 0f, transitionTitle = null, transitionSubtitle = null) }
-            showToast(if (hasFleet) "LANDED: ${loc.name.uppercase()}" else "ACTIVE SECTOR: ${loc.name.uppercase()}")
-            isTransitioning = false
         }
     }
 
@@ -458,12 +634,23 @@ class GameViewModel : ViewModel() {
                 it.screen == AppScreen.SPRITE_SHEET || it.screen == AppScreen.UNIT_INDEX || it.screen == AppScreen.HOW_TO_PLAY ->
                     it.copy(screen = it.previousScreen)
                 it.viewLayer == ViewLayer.SPACE -> it.copy(viewLayer = ViewLayer.PLANET)
+                it.mode == InteractionMode.ORBITAL_SUPPORT -> it.copy(
+                    mode = InteractionMode.COMMAND,
+                    orbitalTargetingRemainingSec = 0f,
+                    orbitalPreviewWorld = null,
+                )
                 it.mode == InteractionMode.BUILD_GHOST -> it.copy(mode = InteractionMode.COMMAND, buildGhost = null)
                 it.mode == InteractionMode.SET_RALLY -> it.copy(mode = InteractionMode.COMMAND, rallyBuildingId = null)
                 it.showBuildMenu -> it.copy(showBuildMenu = false)
                 it.screen == AppScreen.GAME -> {
                     sim.reset(startPlaying = false)
-                    it.copy(screen = AppScreen.MENU, snapshot = sim.snapshot(), showEventLog = false)
+                    it.copy(
+                        screen = AppScreen.MENU,
+                        snapshot = sim.snapshot(),
+                        showEventLog = false,
+                        orbitalTargetingRemainingSec = 0f,
+                        orbitalPreviewWorld = null,
+                    )
                 }
                 else -> it
             }
@@ -743,66 +930,106 @@ class GameViewModel : ViewModel() {
     }
 
     fun onMapTap(worldX: Float, worldY: Float) {
-        val state = _uiState.value
-        val wx = ArenaMath.clampAxis(worldX, sim.worldWidth, 0f)
-        val wy = ArenaMath.clampAxis(worldY, sim.worldHeight, 0f)
-        if (state.developerModeEnabled) {
-            _uiState.update { it.copy(lastTouchWorld = wx to wy) }
-        }
-
-        when (state.mode) {
-            InteractionMode.BUILD_GHOST -> {
-                moveBuildGhost(wx, wy)
-                return
+        safeSimCall("map_tap") {
+            val state = _uiState.value
+            if (!worldX.isFinite() || !worldY.isFinite()) {
+                showToast("INVALID TAP COORDINATES")
+                return@safeSimCall
             }
-            InteractionMode.SET_RALLY -> {
-                val bid = state.rallyBuildingId
-                if (bid != null) {
-                    sim.setRallyPoint(bid, wx, wy)
-                    showToast("RALLY POINT SET")
+            if (state.developerModeEnabled) {
+                _uiState.update { it.copy(lastTouchWorld = worldX to worldY) }
+            }
+
+            // Bug 44: Validate Orbital Salvo taps BEFORE clamping so out-of-bounds taps show feedback!
+            if (state.mode == InteractionMode.ORBITAL_SUPPORT) {
+                when (val result = sim.orderOrbitalSupportWithResult(worldX, worldY)) {
+                    is OrbitalOrderResult.Fired -> {
+                        showToast("ORBITAL SALVO FIRED (${result.hits} HIT)!")
+                        _uiState.update {
+                            it.copy(
+                                mode = InteractionMode.COMMAND,
+                                orbitalTargetingRemainingSec = 0f,
+                                orbitalPreviewWorld = null,
+                                snapshot = sim.snapshot(),
+                            )
+                        }
+                    }
+                    is OrbitalOrderResult.Invalid -> {
+                        showToast(result.reason)
+                        if (result.reason.contains("OUTSIDE ARENA")) {
+                            // Keep targeting active so player can re-tap inside the arena
+                            _uiState.update { it.copy(orbitalPreviewWorld = ArenaMath.clampAxis(worldX, sim.worldWidth, 24f) to ArenaMath.clampAxis(worldY, sim.worldHeight, 24f)) }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    mode = InteractionMode.COMMAND,
+                                    orbitalTargetingRemainingSec = 0f,
+                                    orbitalPreviewWorld = null,
+                                    snapshot = sim.snapshot(),
+                                )
+                            }
+                        }
+                    }
                 }
-                _uiState.update { it.copy(mode = InteractionMode.COMMAND, rallyBuildingId = null, snapshot = sim.snapshot()) }
-                return
+                return@safeSimCall
             }
-            InteractionMode.PATROL -> {
-                if (sim.orderSelectedPatrol(wx, wy)) showToast("ORDER: PATROL SET")
-                _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
-                return
-            }
-            InteractionMode.ORBITAL_SUPPORT -> {
-                if (sim.orderOrbitalSupportAt(wx, wy)) {
-                    showToast("ORBITAL SALVO INBOUND!")
-                } else {
-                    showToast("ORBITAL SUPPORT UNAVAILABLE")
+
+            val wx = ArenaMath.clampAxis(worldX, sim.worldWidth, 0f)
+            val wy = ArenaMath.clampAxis(worldY, sim.worldHeight, 0f)
+
+            when (state.mode) {
+                InteractionMode.BUILD_GHOST -> {
+                    moveBuildGhost(wx, wy)
+                    return@safeSimCall
                 }
-                _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
-                return
+                InteractionMode.SET_RALLY -> {
+                    val bid = state.rallyBuildingId
+                    if (bid != null) {
+                        sim.setRallyPoint(bid, wx, wy)
+                        showToast("RALLY POINT SET")
+                    }
+                    _uiState.update { it.copy(mode = InteractionMode.COMMAND, rallyBuildingId = null, snapshot = sim.snapshot()) }
+                    return@safeSimCall
+                }
+                InteractionMode.PATROL -> {
+                    if (sim.orderSelectedPatrol(wx, wy)) showToast("ORDER: PATROL SET")
+                    _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                    return@safeSimCall
+                }
+                else -> Unit
             }
-            else -> Unit
-        }
 
-        val tol = (26f / state.camera.zoom).coerceIn(22f, 46f)
-        val friendlyHit = sim.entities
-            .filter { it.canPlayerSelect }
-            .minByOrNull { ArenaMath.distance(wx, wy, it.x, it.y) }
-            ?.takeIf { ArenaMath.distance(wx, wy, it.x, it.y) <= it.radius + tol }
+            val tol = (26f / state.camera.zoom).coerceIn(22f, 46f)
+            val friendlyHit = sim.entities
+                .filter { it.canPlayerSelect }
+                .minByOrNull { ArenaMath.distance(wx, wy, it.x, it.y) }
+                ?.takeIf { ArenaMath.distance(wx, wy, it.x, it.y) <= it.radius + tol }
 
-        val hasSelectedMovable = sim.entities.any { it.selected && it.isMovablePlayerUnit }
-        val hasSelectedCiv = sim.entities.any { it.selected && it.kind == com.example.game.sim.EntityKind.CIVILIAN }
+            val hasSelectedMovable = sim.entities.any { it.selected && it.isMovablePlayerUnit }
+            val hasSelectedEmbarkable = sim.entities.any { it.selected && it.canEmbarkInTransport }
+            val hasSelectedCiv = sim.entities.any { it.selected && it.kind == com.example.game.sim.EntityKind.CIVILIAN }
 
-        if (friendlyHit != null) {
-            if (friendlyHit.isAnyPlayerBuilding && hasSelectedCiv) {
+            if (friendlyHit != null) {
+                when {
+                    friendlyHit.isTransport && hasSelectedEmbarkable -> {
+                        val msg = sim.orderSelectedEmbark(friendlyHit.id)
+                        showToast(msg)
+                    }
+                    friendlyHit.isAnyPlayerBuilding && hasSelectedCiv -> {
+                        sim.issueOrderAt(wx, wy, extraTapTolerance = tol)?.let(::showToast)
+                    }
+                    else -> {
+                        sim.selectAt(wx, wy, extraTapTolerance = tol)
+                        showToast("SELECTED ${friendlyHit.displayName.uppercase()}")
+                    }
+                }
+            } else if (hasSelectedMovable) {
                 sim.issueOrderAt(wx, wy, extraTapTolerance = tol)?.let(::showToast)
             } else {
-                sim.selectAt(wx, wy, extraTapTolerance = tol)
-                showToast("SELECTED ${friendlyHit.displayName.uppercase()}")
+                sim.clearSelection()
             }
-        } else if (hasSelectedMovable) {
-            sim.issueOrderAt(wx, wy, extraTapTolerance = tol)?.let(::showToast)
-        } else {
-            sim.clearSelection()
+            syncSnapshot()
         }
-        syncSnapshot()
     }
 
     fun onBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) {
