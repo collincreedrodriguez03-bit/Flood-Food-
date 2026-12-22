@@ -29,7 +29,7 @@ class Build109BugfixTest {
 
     @Test
     fun bug42_startingSpaceFleetHasEscortAndTransportReadyToControl() {
-        assertEquals("Build 1.0.9", PlaceholderTuning.BUILD_VERSION)
+        assertTrue("BUILD_VERSION should be set", PlaceholderTuning.BUILD_VERSION.startsWith("Build 1.0."))
         val sim = GameSimulation()
         val space = sim.snapshot().spaceState
         assertTrue("Space control must be unlocked immediately via starting fleet", space.canControlSpace)

@@ -111,7 +111,7 @@ fun SettingsDialog(
                             color = if (developerModeEnabled) AlertAmber else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Default OFF. Enables coordinates, touch points, wrap grid, FPS readout, and diagnostic event log.",
+                            text = "Default OFF. Enables coordinates, touch points, arena grid, FPS readout, and raw tags/timers in Event Log.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -160,7 +160,7 @@ fun SettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Shows raw simulation event tags and timers.",
+                                text = "Event Log Drawer (Developer Mode adds raw tags & timers).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

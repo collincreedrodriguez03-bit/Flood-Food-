@@ -3,7 +3,7 @@ package com.example.game.sim
 import com.example.game.sprites.UnitSpriteId
 
 /**
- * PLACEHOLDER building catalog for Slice 2A Mindustry-style base building & logistics.
+ * PLACEHOLDER building catalog for UNSC base building & logistics.
  */
 enum class BuildingType(
     val displayName: String,
@@ -128,7 +128,7 @@ enum class BuildingType(
 }
 
 /**
- * PLACEHOLDER unit stats for all Slice 2A producible UNSC units + workers.
+ * PLACEHOLDER unit stats for all producible UNSC units, ships, and workers.
  */
 data class ProducibleUnitSpec(
     val spriteId: UnitSpriteId,

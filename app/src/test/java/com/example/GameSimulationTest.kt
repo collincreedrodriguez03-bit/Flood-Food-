@@ -26,7 +26,7 @@ import org.junit.Test
 
 class GameSimulationTest {
 
-    // ---------- Slice 1 Locked / Corrected Rules (No Regression) ----------
+    // ---------- Locked / Corrected Core Rules (No Regression) ----------
 
     @Test
     fun `starting flood mass is zero and idle ticks launch zero waves`() {
@@ -150,10 +150,10 @@ class GameSimulationTest {
         assertEquals(origSprite, passive.spriteId)
     }
 
-    // ---------- Slice 2A Agency, Distance Separation, Base Building, Queues ----------
+    // ---------- Player Agency, Distance Separation, Base Building, Queues ----------
 
     @Test
-    fun `player start, passive colony, and flood nest are widely separated on 3200x3200 wrapped map`() {
+    fun `player start, passive colony, and flood nest are widely separated on 3200x3200 map`() {
         val sim = GameSimulation()
         assertEquals(3200f, sim.worldWidth, 0.001f)
         assertEquals(3200f, sim.worldHeight, 0.001f)
@@ -284,7 +284,7 @@ class GameSimulationTest {
         assertFalse("Turret should destroy nearby Infection Form", flood.alive)
     }
 
-    // ---------- Build 1.0.4: Harder Nest, Flood Stages, Pure Forms, 12-Location Space Layer ----------
+    // ---------- Harder Nest, Flood Stages, Pure Forms, 4-World Space Layer ----------
 
     @Test
     fun `starting two marine squads cannot solo the hardened flood nest`() {
@@ -526,7 +526,7 @@ class GameSimulationTest {
     }
 
     @Test
-    fun `sprite roster preserves all 54 original locked sprites plus 9 Slice 2A base buildings`() {
+    fun `sprite roster preserves all 54 original locked sprites plus 9 base buildings`() {
         val all = UnitSpriteId.entries
         val original54 = all.filter { it.category != SpriteCategory.UNSC_BASE }
         val base9 = all.filter { it.category == SpriteCategory.UNSC_BASE }

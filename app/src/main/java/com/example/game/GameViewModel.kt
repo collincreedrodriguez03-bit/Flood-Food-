@@ -60,7 +60,7 @@ data class GameUiState(
     val developerModeEnabled: Boolean = false, // BUG 2 FIX: debug overlay strictly OFF by default
     val showSettingsDialog: Boolean = false,
     val showWrapGrid: Boolean = false, // Only shown when developerModeEnabled && showWrapGrid
-    val showEventLog: Boolean = false, // Only shown when developerModeEnabled && showEventLog
+    val showEventLog: Boolean = false, // BUG 16: collapsible Event Log drawer, closed by default
     val lastTouchWorld: Pair<Float, Float>? = null, // Developer-only diagnostic
     val currentFps: Int = 0, // Developer-only diagnostic
     val orderToast: String? = null,
@@ -637,7 +637,6 @@ class GameViewModel : ViewModel() {
                 it.copy(
                     developerModeEnabled = false,
                     showWrapGrid = false,
-                    showEventLog = false,
                     lastTouchWorld = null,
                     currentFps = 0,
                 )
@@ -653,7 +652,7 @@ class GameViewModel : ViewModel() {
 
     fun toggleEventLog() {
         _uiState.update {
-            if (!it.developerModeEnabled) it else it.copy(showEventLog = !it.showEventLog)
+            it.copy(showEventLog = !it.showEventLog)
         }
     }
 

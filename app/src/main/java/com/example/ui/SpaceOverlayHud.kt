@@ -79,6 +79,7 @@ fun SpaceOverlayHud(
     mode: InteractionMode = InteractionMode.COMMAND,
     showInfoCard: Boolean = false,
     showDestPanel: Boolean = false,
+    showEventLog: Boolean = false,
     onToggleInfoCard: () -> Unit = {},
     onToggleDestPanel: () -> Unit = {},
     onCloseDestPanel: () -> Unit = {},
@@ -111,33 +112,35 @@ fun SpaceOverlayHud(
             modifier = Modifier.fillMaxSize().testTag("space_map_canvas"),
         )
 
-        // Top-Left: Collapsible Compact Fleet / Infestation Pill (same rhythm as Planet Objective)
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .displayCutoutPadding()
-                .padding(top = 56.dp, start = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FilterChip(
-                selected = showInfoCard,
-                onClick = onToggleInfoCard,
-                label = {
-                    val tag = when {
-                        space.spaceBattleActive -> "FLEET (${space.playerSpaceVehicles}) · BATTLE"
-                        else -> "FLEET (${space.playerSpaceVehicles}) · ${space.floodHeldCount} FLOOD"
-                    }
-                    Text(
-                        text = tag,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (space.spaceBattleActive) AlertRed else UnscOliveBright,
-                    )
-                },
-                leadingIcon = {
-                    Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp))
-                },
-                modifier = Modifier.testTag("space_info_toggle"),
-            )
+        // Top-Left: Collapsible Compact Fleet / Infestation Pill (hidden while Event Log drawer is open)
+        if (!showEventLog) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .displayCutoutPadding()
+                    .padding(top = 60.dp, start = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FilterChip(
+                    selected = showInfoCard,
+                    onClick = onToggleInfoCard,
+                    label = {
+                        val tag = when {
+                            space.spaceBattleActive -> "FLEET (${space.playerSpaceVehicles}) · BATTLE"
+                            else -> "FLEET (${space.playerSpaceVehicles}) · ${space.floodHeldCount} FLOOD"
+                        }
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (space.spaceBattleActive) AlertRed else UnscOliveBright,
+                            maxLines = 1,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("space_info_toggle"),
+                )
 
             AnimatedVisibility(visible = showInfoCard) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -186,13 +189,14 @@ fun SpaceOverlayHud(
                 }
             }
         }
+        }
 
         // Top-Right: Collapsible Worlds Toggle & Slim Destination Inspector Card
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .displayCutoutPadding()
-                .padding(top = 56.dp, end = 8.dp),
+                .padding(top = 60.dp, end = 8.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -203,12 +207,13 @@ fun SpaceOverlayHud(
                     Text(
                         text = selected?.name ?: "WORLDS (4)",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
                     )
                 },
                 leadingIcon = {
-                    Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp))
+                    Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.width(16.dp).height(16.dp))
                 },
-                modifier = Modifier.testTag("space_worlds_toggle"),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("space_worlds_toggle"),
             )
 
             AnimatedVisibility(visible = showDestPanel && selected != null) {

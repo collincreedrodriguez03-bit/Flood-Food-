@@ -1,0 +1,62 @@
+# Flood Food
+
+**Current Version:** `Build 1.0.10` (`versionName = "1.0.10"`, `versionCode = 1010`)
+
+Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
+
+- **Claude HTML track:** browser/HTML prototype reference.
+- **Gemini Android track (this repo):** native Android Kotlin + Jetpack Compose Canvas (`sensorLandscape`, edge-to-edge).
+
+## Gameplay & Controls
+
+Planet and Space share unified RTS controls; only the layer and unit types differ.
+
+### Planet / Ring (3200 × 3200 non-wrapping Box Arena)
+- **Select:** Tap a unit/building, drag a box in **Box** mode, or use **Army**, **Civs**, **G1**, **G2**.
+- **Move / Attack / Claim / Staff:** Tap terrain to move, tap Flood to attack, tap neutral colony structures to claim, or tap player buildings with civilians selected to staff (or use **Staff**).
+- **Contextual Commands (shown when units selected):** **Attack**, **Hold**, **Patrol**, **Escort**, **Claim**, **Orbital** (when a fleet is in orbit), **+G1**, **+G2**, **Clear**.
+- **Base Building:** Open **BUILD** to place HQ, Habitat, Mine, Reactor, Barracks, Vehicle Factory, Airpad, Turret, or Wall with ghost validation and confirm/cancel.
+- **Camera & Navigation:** Pinch zoom, `+` / `−` / Reset zoom, drag to pan, collapsible **MAP** minimap (tap-to-jump + HQ / Colony / Nest buttons), collapsible **LOG** event drawer.
+
+### Space (1800 × 1080 wrapped 4-World Strategic Layer)
+- **Viewing & Switching:** Switch **SPACE** / **PLANET** anytime regardless of fleet presence.
+- **Control:** Starting UNSC Escort (`Paris`) + Transport (`Phoenix`) orbit Jungle Planet so fleet control is immediately available.
+- **Unified Fleet Orders:** Tap/box-select ships, **Move**, **Attack**, **Hold**, **Patrol**, **Escort**, **Dock**, **G1** / **G2**, **+G1** / **+G2**, **Clear**, and world rally pins.
+- **Strategic Destinations:** 4 spread-out destinations only — **Frozen**, **Desert**, **Jungle** planets + **Ring Installation**. Ship travel/landing uses a 2-second fade transition.
+
+### HUD & Accessibility
+- **Slim Top Bar:** Resources (`SUP`, `PWR`, `CIV`, `CR*`, `INF`, `ARMY`/`FLEET`), **LOG** toggle (closed by default), **SPACE/PLANET** switch, Settings, Pause.
+- **Touch Targets:** Primary dock and contextual command chips enforce a minimum **48.dp** touch target with icon + readable label across both Planet and Space.
+- **Developer Mode (Default OFF):** Coordinates, touch points, arena grid, FPS readout, and raw `[TAG]`/timestamp event-log annotations are hidden behind **Settings → Developer Mode**.
+
+## Locked Rules Summary
+- **Map Wrap Rule:** Planet/Ring surfaces are **non-wrapping Box Arenas** with visible boundaries. Only the 4-destination Space layer wraps.
+- **Flood Progression:** Starting `floodMass` is **0**. **No idle wave timers** and **no idle Flood Mass gain** — waves launch strictly from consumption and successful Flood attacks.
+- **Pure Forms:** Zero Pure Forms at start; unlocked only after Hive/Coordinated Mass escalation.
+- **Sprites:** 54 original locked silhouettes + 9 buildable UNSC base structures (63 total), displayed uncropped with crisp nearest-neighbor pixel rendering.
+- **Victory / Defeat:** Victory triggers **only** when **all** Flood bodies and nests across all global destinations are destroyed. Defeat *(proposed)* does not trigger while a valid rebuild path remains.
+- **Global Infestation % Thirds:** `0–33%` Feral · `34–66%` Hive / Pods · `67–100%` Flood Planet / carriers / space spread.
+- **Tuning:** Numeric stats, costs, credits, and cooldowns remain explicitly labeled **PLACEHOLDER** / **PROPOSED**.
+
+## Build & Test Commands
+
+Run from the repository root:
+
+```bash
+# Compile debug APK
+./gradlew :app:assembleDebug
+
+# Run local JVM & Robolectric unit tests
+./gradlew :app:testDebugUnitTest
+```
+
+## GitHub Workflow
+
+1. Create a focused branch for each build or bugfix batch (never mix unrequested features or balance changes).
+2. Keep `PlaceholderTuning.BUILD_VERSION`, `app/build.gradle.kts` (`versionName` / `versionCode`), `strings.xml`, `MainMenuScreen.kt`, and `metadata.json` synced to the build number.
+3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
+4. Commit with a clear build + bug ID message, e.g.:
+   ```text
+   Build 1.0.10 + Bugs 3,16,17,19 + cleanup
+   ```
+5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

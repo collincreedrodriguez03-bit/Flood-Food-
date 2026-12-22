@@ -6,23 +6,31 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -64,10 +72,10 @@ import kotlin.random.Random
 private data class TreeCluster(val x: Float, val y: Float, val r: Float, val shade: Int)
 
 /**
- * Build 1.0.4 flat top-down crisp pixel Canvas renderer with toroidal wrap,
+ * Build 1.0.10 flat top-down crisp pixel Canvas renderer for the non-wrapping Planet/Ring Box Arena,
  * FilterQuality.None sprites, dirt colony roads, marsh ponds, forest clusters,
  * horror Flood biomass corruption (tendrils, flesh growths, toxic glow, spore fog),
- * diegetic structure labels, build ghost, rally points, production & staff pips.
+ * diegetic structure labels, build ghost, rally/patrol/escort lines, production & staff pips.
  */
 @Composable
 fun BattlefieldCanvas(
@@ -788,9 +796,20 @@ private fun DrawScope.drawEntity(
     }
 }
 
+const val MINIMAP_SIZE_DP = 148
+
 /**
- * Metallic-framed interactive wrapped tactical minimap showing terrain roads,
- * horror Flood corruption blotches, Player SW, Passive Colony Center, Flood Nest NE.
+ * Pure helper for Build 1.0.10 Bug 17 tests: computes clamped camera viewport box on the minimap.
+ */
+fun computeMinimapViewportSize(mapSizePx: Float, zoom: Float): Float {
+    val safeZoom = zoom.coerceAtLeast(0.5f)
+    return (mapSizePx * (0.28f / safeZoom)).coerceIn(18f, mapSizePx * 0.65f)
+}
+
+/**
+ * Metallic-framed interactive Box Arena tactical minimap (Bug 17):
+ * larger 148.dp display, crisp shaped markers (HQ/UNSC square, Colony blue diamond,
+ * Flood Nest ringed beacon), dynamic zoom-scaled viewport box, legend strip, tap-to-jump.
  */
 @Composable
 fun TacticalMinimap(
@@ -799,78 +818,133 @@ fun TacticalMinimap(
     onJumpToWorld: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    Column(
         modifier = modifier
-            .size(116.dp)
+            .width(MINIMAP_SIZE_DP.dp)
             .background(Color(0xEE101410), MaterialTheme.shapes.small)
             .border(1.5.dp, Color(0xFF4A5648), MaterialTheme.shapes.small)
             .padding(3.dp),
     ) {
-        Canvas(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(snapshot.worldWidth, snapshot.worldHeight) {
-                    detectTapGestures { pos ->
-                        val wx = (pos.x / size.width).coerceIn(0f, 1f) * snapshot.worldWidth
-                        val wy = (pos.y / size.height).coerceIn(0f, 1f) * snapshot.worldHeight
-                        onJumpToWorld(wx, wy)
-                    }
-                },
+                .size(MINIMAP_SIZE_DP.dp - 6.dp)
+                .border(1.dp, Color(0x888AA066)),
         ) {
-            drawRect(Color(0xFF1D261A))
-            val sx = size.width / snapshot.worldWidth
-            val sy = size.height / snapshot.worldHeight
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(snapshot.worldWidth, snapshot.worldHeight) {
+                        detectTapGestures { pos ->
+                            val wx = (pos.x / size.width).coerceIn(0f, 1f) * snapshot.worldWidth
+                            val wy = (pos.y / size.height).coerceIn(0f, 1f) * snapshot.worldHeight
+                            onJumpToWorld(wx, wy)
+                        }
+                    },
+            ) {
+                drawRect(Color(0xFF1A2218))
+                val sx = size.width / snapshot.worldWidth
+                val sy = size.height / snapshot.worldHeight
 
-            // Subtle dirt road on minimap
-            drawLine(
-                Color(0xFF4C4332),
-                Offset(snapshot.hqPos.first * sx, snapshot.hqPos.second * sy),
-                Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
-                strokeWidth = 2f,
-            )
+                // Subtle corridor lines connecting HQ -> Colony -> Nest so base separation reads clearly
+                drawLine(
+                    Color(0x666E5E44),
+                    Offset(snapshot.hqPos.first * sx, snapshot.hqPos.second * sy),
+                    Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
+                    strokeWidth = 2.4f,
+                )
+                drawLine(
+                    Color(0x444A603C),
+                    Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
+                    Offset(snapshot.nestPos.first * sx, snapshot.nestPos.second * sy),
+                    strokeWidth = 1.8f,
+                )
 
-            // Horror Flood corruption glow blotches on minimap
-            for (p in snapshot.corruptionPatches) {
-                drawCircle(
-                    color = Color(0x667BE83A),
-                    radius = (p.radius * sx).coerceAtLeast(4f),
-                    center = Offset(p.x * sx, p.y * sy),
+                // Horror Flood corruption glow blotches on minimap
+                for (p in snapshot.corruptionPatches) {
+                    drawCircle(
+                        color = Color(0x557BE83A),
+                        radius = (p.radius * sx).coerceAtLeast(5f),
+                        center = Offset(p.x * sx, p.y * sy),
+                    )
+                }
+
+                // Draw units first, then prominent shaped structure markers on top
+                for (e in snapshot.entities) {
+                    if (!e.alive) continue
+                    val px = e.x * sx
+                    val py = e.y * sy
+                    if (e.kind == EntityKind.FLOOD_NEST || e.kind == EntityKind.UNSC_BUILDING || e.kind == EntityKind.PASSIVE_BUILDING) continue
+                    val col = when (e.faction) {
+                        Faction.UNSC -> if (e.selected) Color(0xFFFFFFFF) else Color(0xFFC5DE8E)
+                        Faction.PASSIVE -> Color(0xFF69B7E5)
+                        Faction.FLOOD -> Color(0xFF8CFF40)
+                    }
+                    val r = if (e.kind == EntityKind.UNSC_COMBAT_UNIT || e.kind == EntityKind.PASSIVE_VEHICLE) 3.6f else 2.5f
+                    drawCircle(col, r, Offset(px, py))
+                }
+
+                // Shaped building & landmark markers (clear separation & instant reading)
+                for (e in snapshot.entities) {
+                    if (!e.alive) continue
+                    val px = e.x * sx
+                    val py = e.y * sy
+                    when (e.kind) {
+                        EntityKind.UNSC_BUILDING -> {
+                            val half = if (e.buildingType == BuildingType.HQ) 5.5f else 3.8f
+                            drawRect(Color(0xFF101410), Offset(px - half - 1f, py - half - 1f), Size((half + 1f) * 2f, (half + 1f) * 2f))
+                            drawRect(Color(0xFFB4CC82), Offset(px - half, py - half), Size(half * 2f, half * 2f))
+                        }
+                        EntityKind.PASSIVE_BUILDING -> {
+                            val half = 3.8f
+                            val d = Path().apply {
+                                moveTo(px, py - half - 1.2f)
+                                lineTo(px + half + 1.2f, py)
+                                lineTo(px, py + half + 1.2f)
+                                lineTo(px - half - 1.2f, py)
+                                close()
+                            }
+                            drawPath(d, Color(0xFF5FA8D3))
+                            drawPath(d, Color(0xFFD6F0FF), style = Stroke(width = 1f))
+                        }
+                        EntityKind.FLOOD_NEST -> {
+                            drawCircle(Color(0x558CFF40), 11f, Offset(px, py))
+                            drawCircle(Color(0xFF8CFF40), 6.2f, Offset(px, py))
+                            drawCircle(Color(0xFF1C2C14), 2.5f, Offset(px, py))
+                            drawCircle(Color(0xFFE05246), 7.8f, Offset(px, py), style = Stroke(width = 1.6f))
+                        }
+                        else -> Unit
+                    }
+                }
+
+                // Visible Box Arena inner border on minimap (NO planet wrap)
+                drawRect(
+                    color = Color(0xCC8AA066),
+                    topLeft = Offset(0.5f, 0.5f),
+                    size = Size(size.width - 1f, size.height - 1f),
+                    style = Stroke(width = 1.8f),
+                )
+                val rectW = computeMinimapViewportSize(size.width, camera.zoom)
+                val rectH = (rectW * 0.62f).coerceIn(14f, size.height * 0.65f)
+                val cx = (ArenaMath.clampAxis(camera.x, snapshot.worldWidth, 0f) * sx)
+                    .coerceIn(rectW * 0.5f, (size.width - rectW * 0.5f).coerceAtLeast(rectW * 0.5f))
+                val cy = (ArenaMath.clampAxis(camera.y, snapshot.worldHeight, 0f) * sy)
+                    .coerceIn(rectH * 0.5f, (size.height - rectH * 0.5f).coerceAtLeast(rectH * 0.5f))
+                drawRect(
+                    color = Color(0xEEFFFFFF),
+                    topLeft = Offset(cx - rectW * 0.5f, cy - rectH * 0.5f),
+                    size = Size(rectW, rectH),
+                    style = Stroke(width = 1.8f),
                 )
             }
-
-            for (e in snapshot.entities) {
-                if (!e.alive) continue
-                val col = when (e.faction) {
-                    Faction.UNSC -> Color(0xFFB4CC82)
-                    Faction.PASSIVE -> Color(0xFF5FA8D3)
-                    Faction.FLOOD -> Color(0xFF7BE83A)
-                }
-                val r = when {
-                    e.kind == EntityKind.FLOOD_NEST -> 4.6f
-                    e.kind == EntityKind.UNSC_BUILDING || e.kind == EntityKind.PASSIVE_BUILDING -> 2.8f
-                    else -> 1.8f
-                }
-                drawCircle(col, r, Offset(e.x * sx, e.y * sy))
-            }
-            // Visible Box Arena inner border on minimap (NO planet wrap)
-            drawRect(
-                color = Color(0xAA8AA066),
-                topLeft = Offset(0.5f, 0.5f),
-                size = Size(size.width - 1f, size.height - 1f),
-                style = Stroke(width = 1.6f),
-            )
-            val rectW = 22f
-            val rectH = 16f
-            val cx = (ArenaMath.clampAxis(camera.x, snapshot.worldWidth, 0f) * sx)
-                .coerceIn(rectW * 0.5f, (size.width - rectW * 0.5f).coerceAtLeast(rectW * 0.5f))
-            val cy = (ArenaMath.clampAxis(camera.y, snapshot.worldHeight, 0f) * sy)
-                .coerceIn(rectH * 0.5f, (size.height - rectH * 0.5f).coerceAtLeast(rectH * 0.5f))
-            drawRect(
-                color = Color(0xDDFFFFFF),
-                topLeft = Offset(cx - rectW * 0.5f, cy - rectH * 0.5f),
-                size = Size(rectW, rectH),
-                style = Stroke(width = 1.4f),
-            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, start = 2.dp, end = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("■ HQ", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB4CC82), maxLines = 1)
+            Text("◆ COL", style = MaterialTheme.typography.labelSmall, color = Color(0xFF5FA8D3), maxLines = 1)
+            Text("◉ NEST", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8CFF40), maxLines = 1)
         }
     }
 }

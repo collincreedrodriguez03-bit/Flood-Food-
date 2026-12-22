@@ -68,13 +68,13 @@ enum class InteractionMode {
 }
 
 /**
- * ALL numeric values here are explicitly PLACEHOLDER for Build 1.0.3 (Slice 2A).
- * Not locked canon numbers; subject to audit once original PDF is attached.
+ * ALL numeric values here are explicitly PLACEHOLDER tuning values.
+ * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.9"
+    const val BUILD_VERSION = "Build 1.0.10"
 
-    // Doubled from Slice 1 (1600x1600) -> 3200x3200 placeholder for max separation
+    // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
     const val WORLD_HEIGHT = 3200f
     const val BUILD_GRID_LARGE = 64f

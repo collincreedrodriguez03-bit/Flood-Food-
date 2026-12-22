@@ -11,21 +11,22 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food — Slice 2A.
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.10).
  *
- * Preserves ALL Slice 1 locked/corrected rules:
+ * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
  * 2. Flood waves launch ONLY from Mass gained by consumption & successful Flood attacks.
  *    NO wave-number term, NO fixed/max-wait timer.
  * 3. NO idle-timer Flood spread (unattended state advances strictly via events/contact).
- * 4. Victory ONLY when ALL Flood bodies AND ALL Flood nests are destroyed.
+ * 4. Victory ONLY when ALL Flood bodies AND ALL Flood nests globally are destroyed.
  * 5. Defeat (PROPOSED) does NOT trigger while a valid rebuild path remains.
  *
- * Adds Slice 2A player agency & Mindustry-style base building:
- * - 2400x2400 toroidal map with maximum practical separation between Player SW, Passive Center, Flood NE.
+ * World & player agency:
+ * - 3200x3200 non-wrapping Planet/Ring Box Arena with wide separation between Player SW, Passive Center, Flood NE.
+ * - Wrapped 4-destination Space layer (Frozen, Desert, Jungle planets + Ring) with unified fleet RTS controls.
  * - 9 buildable UNSC structures (HQ, Habitat, Mine, Reactor, Barracks, VehFactory, Airpad, Turret, Wall).
  * - Civilian staffing -> Mine (Supply+Credits), Reactor (Power), Habitat (+Civ cap), Logistics HUD.
- * - Real FIFO production queues + rally points (Barracks=5 infantry, VehFactory=4 ground, Airpad=4 air, HQ=Civ).
+ * - Real FIFO production queues + rally points (Barracks=infantry, VehFactory=ground, Airpad=air/space, HQ=Civ).
  */
 class GameSimulation(
     val worldWidth: Float = PlaceholderTuning.WORLD_WIDTH,
@@ -60,7 +61,7 @@ class GameSimulation(
     val eventLog = mutableListOf<SimEventLog>()
     val corruptionPatches = mutableListOf<CorruptionPatch>()
 
-    // 12-location strategic Space layer (always viewable; controlling fleet requires space vehicles!)
+    // 4-destination wrapped strategic Space layer (Frozen, Desert, Jungle + Ring; always viewable)
     val strategicLocations = mutableListOf<StrategicLocation>()
     val spaceActors = mutableListOf<SpaceActor>()
     val spaceTracers = mutableListOf<SpaceTracerEffect>()

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Filter1
+import androidx.compose.material.icons.filled.Filter2
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Groups
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
@@ -59,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -183,6 +189,7 @@ fun GameHudScreen(
                 mode = state.spaceMode,
                 showInfoCard = state.showSpaceInfoCard,
                 showDestPanel = state.showSpaceDestPanel,
+                showEventLog = state.showEventLog,
                 onToggleInfoCard = onToggleObjectiveCard,
                 onToggleDestPanel = onToggleSpaceDestPanel,
                 onCloseDestPanel = onCloseSpaceDestPanel,
@@ -212,36 +219,39 @@ fun GameHudScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .displayCutoutPadding()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .heightIn(min = 50.dp)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(end = 6.dp),
                 ) {
                     IconButton(onClick = onBackToMenu, modifier = Modifier.testTag("hud_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
                     }
 
-                    Column(modifier = Modifier.padding(end = 8.dp)) {
+                    Column(modifier = Modifier.padding(end = 10.dp)) {
                         Text(
                             text = "Flood Food",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
                             text = PlaceholderTuning.BUILD_VERSION,
                             style = MaterialTheme.typography.labelSmall,
                             color = UnscOliveBright,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
 
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LogisticsPill("SUP", "${snap.supply}", AlertAmber)
@@ -261,34 +271,21 @@ fun GameHudScreen(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    FilterChip(
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DockActionChip(
+                        label = "LOG",
+                        icon = Icons.Filled.List,
+                        selected = state.showEventLog,
+                        onClick = onToggleEventLog,
+                        testTag = "hud_events_button",
+                    )
+                    DockActionChip(
+                        label = if (inSpace) "PLANET" else "SPACE",
+                        icon = if (inSpace) Icons.Filled.Public else Icons.Filled.RocketLaunch,
                         selected = inSpace,
                         onClick = onToggleSpaceView,
-                        label = {
-                            Text(
-                                text = if (inSpace) "PLANET" else "SPACE",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (inSpace) Icons.Filled.Public else Icons.Filled.RocketLaunch,
-                                contentDescription = null,
-                                modifier = Modifier.width(15.dp).height(15.dp),
-                            )
-                        },
-                        modifier = Modifier.testTag("hud_space_toggle"),
+                        testTag = "hud_space_toggle",
                     )
-                    if (state.developerModeEnabled) {
-                        IconButton(onClick = onToggleEventLog, modifier = Modifier.testTag("hud_events_button")) {
-                            Icon(
-                                Icons.Filled.List,
-                                contentDescription = stringResource(R.string.cd_open_events),
-                                tint = if (state.showEventLog) UnscOliveBright else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
                     IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("hud_settings_button")) {
                         Icon(
                             Icons.Filled.Settings,
@@ -307,23 +304,27 @@ fun GameHudScreen(
             }
         }
 
-        // --- Floating Order Feedback Toast ---
+        // --- Floating Order Feedback Toast (bounded so it never covers corner panels) ---
         AnimatedVisibility(
             visible = state.orderToast != null,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .displayCutoutPadding()
-                .padding(top = 56.dp),
+                .padding(top = 60.dp),
         ) {
             Surface(
                 color = HudScrimStrong,
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.border(1.dp, UnscOliveBright.copy(alpha = 0.7f), MaterialTheme.shapes.small),
+                modifier = Modifier
+                    .widthIn(max = 260.dp)
+                    .border(1.dp, UnscOliveBright.copy(alpha = 0.7f), MaterialTheme.shapes.small),
             ) {
                 Text(
                     text = state.orderToast.orEmpty(),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = UnscOliveBright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
@@ -331,12 +332,12 @@ fun GameHudScreen(
 
         // --- Planet Collapsible Corner Overlays (Objective & Minimap) ---
         if (!inSpace) {
-            if (!(state.developerModeEnabled && state.showEventLog)) {
+            if (!state.showEventLog) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .displayCutoutPadding()
-                        .padding(top = 56.dp, start = 8.dp),
+                        .padding(top = 60.dp, start = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     FilterChip(
@@ -347,12 +348,13 @@ fun GameHudScreen(
                                 text = "${snap.activeSectorName} · ${snap.floodStage.label}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (snap.objectiveAlert != null) AlertAmber else UnscOliveBright,
+                                maxLines = 1,
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.width(14.dp).height(14.dp))
+                            Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        modifier = Modifier.testTag("hud_objective_toggle"),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("hud_objective_toggle"),
                     )
 
                     AnimatedVisibility(visible = state.showObjectiveCard) {
@@ -431,16 +433,16 @@ fun GameHudScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .displayCutoutPadding()
-                    .padding(top = 56.dp, end = 8.dp),
+                    .padding(top = 60.dp, end = 8.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FilterChip(
                     selected = state.showMinimap,
                     onClick = onToggleMinimap,
-                    label = { Text("MAP", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) },
-                    leadingIcon = { Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.width(14.dp).height(14.dp)) },
-                    modifier = Modifier.testTag("hud_minimap_toggle"),
+                    label = { Text("MAP", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("hud_minimap_toggle"),
                 )
 
                 AnimatedVisibility(visible = state.showMinimap) {
@@ -543,7 +545,7 @@ fun GameHudScreen(
                     }
                 }
 
-                // CONTEXTUAL COMMAND STRIP: Visible ONLY when units or ships are selected! (BUG 43)
+                // CONTEXTUAL COMMAND STRIP: Visible ONLY when units or ships are selected! (BUG 43 + BUG 19)
                 AnimatedVisibility(visible = hasUnitOrShipSelection && !state.showBuildMenu) {
                     Row(
                         modifier = Modifier
@@ -567,72 +569,28 @@ fun GameHudScreen(
                                 modifier = Modifier.padding(end = 4.dp),
                             )
                         }
-                        FilterChip(
-                            selected = false,
-                            onClick = onOrderAttack,
-                            label = { Text("Attack", style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Filled.BugReport, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                            modifier = Modifier.testTag("cmd_attack"),
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = onOrderHold,
-                            label = { Text("Hold", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("cmd_hold"),
-                        )
-                        FilterChip(
-                            selected = activeMode == InteractionMode.PATROL,
-                            onClick = onTogglePatrol,
-                            label = { Text("Patrol", style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Filled.Explore, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                            modifier = Modifier.testTag("cmd_patrol"),
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = onOrderEscort,
-                            label = { Text("Escort", style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Filled.Shield, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                            modifier = Modifier.testTag("cmd_escort"),
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = onOrderClaimOrDock,
-                            label = { Text(if (inSpace) "Dock" else "Claim", style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                            modifier = Modifier.testTag("cmd_claim_or_dock"),
-                        )
+                        DockActionChip(label = "Attack", icon = Icons.Filled.BugReport, selected = false, onClick = onOrderAttack, testTag = "cmd_attack")
+                        DockActionChip(label = "Hold", icon = Icons.Filled.PanTool, selected = false, onClick = onOrderHold, testTag = "cmd_hold")
+                        DockActionChip(label = "Patrol", icon = Icons.Filled.Explore, selected = activeMode == InteractionMode.PATROL, onClick = onTogglePatrol, testTag = "cmd_patrol")
+                        DockActionChip(label = "Escort", icon = Icons.Filled.Shield, selected = false, onClick = onOrderEscort, testTag = "cmd_escort")
+                        DockActionChip(label = if (inSpace) "Dock" else "Claim", icon = Icons.Filled.Flag, selected = false, onClick = onOrderClaimOrDock, testTag = "cmd_claim_or_dock")
                         if (!inSpace && snap.hasSpaceFleet) {
-                            FilterChip(
+                            DockActionChip(
+                                label = if (snap.orbitalSupportReady) "Orbital" else "Orb ${snap.orbitalSupportCooldownSec.toInt()}s",
+                                icon = Icons.Filled.RocketLaunch,
                                 selected = state.mode == InteractionMode.ORBITAL_SUPPORT,
                                 enabled = snap.orbitalSupportReady || state.mode == InteractionMode.ORBITAL_SUPPORT,
                                 onClick = onToggleOrbitalSupport,
-                                label = {
-                                    val txt = if (snap.orbitalSupportReady) "Orbital" else "Orb ${snap.orbitalSupportCooldownSec.toInt()}s"
-                                    Text(txt, style = MaterialTheme.typography.labelSmall)
-                                },
-                                leadingIcon = { Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_orbital_support"),
+                                testTag = "cmd_orbital_support",
                             )
                         }
-                        FilterChip(
-                            selected = false,
-                            onClick = { onAssignGroup(1) },
-                            label = { Text("+G1", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("cmd_assign_g1"),
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { onAssignGroup(2) },
-                            label = { Text("+G2", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("cmd_assign_g2"),
-                        )
-                        IconButton(onClick = onClearSelection, modifier = Modifier.testTag("cmd_clear_selection")) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear selection", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        DockActionChip(label = "+G1", icon = Icons.Filled.Filter1, selected = false, onClick = { onAssignGroup(1) }, testTag = "cmd_assign_g1")
+                        DockActionChip(label = "+G2", icon = Icons.Filled.Filter2, selected = false, onClick = { onAssignGroup(2) }, testTag = "cmd_assign_g2")
+                        DockActionChip(label = "Clear", icon = Icons.Filled.Close, selected = false, onClick = onClearSelection, testTag = "cmd_clear_selection")
                     }
                 }
 
-                // Slim Single-Row Primary Dock (Planet & Space share identical rhythm!)
+                // Slim Single-Row Primary Dock (Planet & Space share identical 48dp labeled icon rhythm — BUG 19!)
                 Surface(
                     color = HudScrim,
                     modifier = Modifier.fillMaxWidth().border(0.75.dp, MetalBorder),
@@ -647,89 +605,49 @@ fun GameHudScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (!inSpace) {
-                            FilterChip(
+                            DockActionChip(
+                                label = "BUILD",
+                                icon = Icons.Filled.Construction,
                                 selected = state.showBuildMenu || state.mode == InteractionMode.BUILD_GHOST,
                                 onClick = onToggleBuildMenu,
-                                label = { Text("BUILD", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) },
-                                leadingIcon = { Icon(Icons.Filled.Construction, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_build_menu"),
+                                testTag = "cmd_build_menu",
                             )
                         } else {
-                            FilterChip(
+                            DockActionChip(
+                                label = "WORLDS",
+                                icon = Icons.Filled.Public,
                                 selected = state.showSpaceDestPanel,
                                 onClick = onToggleSpaceDestPanel,
-                                label = { Text("WORLDS", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) },
-                                leadingIcon = { Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_space_worlds"),
+                                testTag = "cmd_space_worlds",
                             )
                         }
-                        FilterChip(
+                        DockActionChip(
+                            label = "Box",
+                            icon = Icons.Filled.SelectAll,
                             selected = activeMode == InteractionMode.BOX_SELECT,
                             onClick = onToggleBoxSelect,
-                            label = { Text("Box", style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Filled.SelectAll, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                            modifier = Modifier.testTag("cmd_box_select"),
+                            testTag = "cmd_box_select",
                         )
                         if (!inSpace) {
-                            FilterChip(
-                                selected = false,
-                                onClick = onSelectArmy,
-                                label = { Text("Army (${snap.unscArmyCount})", style = MaterialTheme.typography.labelSmall) },
-                                leadingIcon = { Icon(Icons.Filled.Shield, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_select_army"),
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = onSelectCivs,
-                                label = { Text("Civs (${snap.unscCivilians})", style = MaterialTheme.typography.labelSmall) },
-                                leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_select_civs"),
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = onAutoStaff,
-                                label = { Text("Staff", style = MaterialTheme.typography.labelSmall) },
-                                leadingIcon = { Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_auto_staff"),
-                            )
+                            DockActionChip(label = "Army (${snap.unscArmyCount})", icon = Icons.Filled.Shield, selected = false, onClick = onSelectArmy, testTag = "cmd_select_army")
+                            DockActionChip(label = "Civs (${snap.unscCivilians})", icon = Icons.Filled.Groups, selected = false, onClick = onSelectCivs, testTag = "cmd_select_civs")
+                            DockActionChip(label = "Staff", icon = Icons.Filled.Bolt, selected = false, onClick = onAutoStaff, testTag = "cmd_auto_staff")
                         } else {
-                            FilterChip(
-                                selected = false,
-                                onClick = onSelectSpaceFleet,
-                                label = { Text("Fleet (${snap.spaceState.playerSpaceVehicles})", style = MaterialTheme.typography.labelSmall) },
-                                leadingIcon = { Icon(Icons.Filled.RocketLaunch, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                                modifier = Modifier.testTag("cmd_select_fleet"),
-                            )
+                            DockActionChip(label = "Fleet (${snap.spaceState.playerSpaceVehicles})", icon = Icons.Filled.RocketLaunch, selected = false, onClick = onSelectSpaceFleet, testTag = "cmd_select_fleet")
                         }
                         val g1 = if (inSpace) snap.spaceState.group1Count else snap.group1Count
                         val g2 = if (inSpace) snap.spaceState.group2Count else snap.group2Count
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSelectGroup(1) },
-                            label = { Text("G1 ($g1)", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("cmd_group_1"),
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSelectGroup(2) },
-                            label = { Text("G2 ($g2)", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("cmd_group_2"),
-                        )
+                        DockActionChip(label = "G1 ($g1)", icon = Icons.Filled.Filter1, selected = false, onClick = { onSelectGroup(1) }, testTag = "cmd_group_1")
+                        DockActionChip(label = "G2 ($g2)", icon = Icons.Filled.Filter2, selected = false, onClick = { onSelectGroup(2) }, testTag = "cmd_group_2")
                         if (state.developerModeEnabled && !inSpace) {
-                            IconButton(onClick = onToggleWrapGrid, modifier = Modifier.testTag("cmd_toggle_grid")) {
-                                Icon(
-                                    Icons.Filled.GridOn,
-                                    contentDescription = stringResource(R.string.cd_toggle_grid),
-                                    tint = if (state.showWrapGrid) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            DockActionChip(label = "Grid", icon = Icons.Filled.GridOn, selected = state.showWrapGrid, onClick = onToggleWrapGrid, testTag = "cmd_toggle_grid")
                         }
-                        FilterChip(
+                        DockActionChip(
+                            label = "${state.speedMultiplier.toInt()}x",
+                            icon = Icons.Filled.FastForward,
                             selected = state.speedMultiplier > 1.5f,
                             onClick = onCycleSpeed,
-                            label = { Text("${state.speedMultiplier.toInt()}x", style = MaterialTheme.typography.labelSmall) },
-                            leadingIcon = { Icon(Icons.Filled.FastForward, contentDescription = null, modifier = Modifier.width(15.dp).height(15.dp)) },
-                            modifier = Modifier.testTag("cmd_speed"),
+                            testTag = "cmd_speed",
                         )
                     }
                 }
@@ -760,47 +678,69 @@ fun GameHudScreen(
             }
         }
 
-        // --- Developer-Only Causal Event Log Drawer (OFF by default) ---
+        // --- Collapsible Event Log Drawer (BUG 16: closed by default; raw tags/timers Developer-only per Bug 2) ---
         AnimatedVisibility(
-            visible = state.developerModeEnabled && state.showEventLog,
+            visible = state.showEventLog,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .displayCutoutPadding()
-                .padding(top = 56.dp, start = 8.dp),
+                .padding(top = 60.dp, start = 8.dp),
         ) {
             Surface(
                 color = HudScrimStrong,
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier
-                    .widthIn(min = 215.dp, max = 315.dp)
-                    .height(175.dp)
-                    .border(1.dp, MetalBorder, MaterialTheme.shapes.small),
+                    .widthIn(min = 235.dp, max = 330.dp)
+                    .height(210.dp)
+                    .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
+                    .testTag("event_log_drawer"),
             ) {
-                Column(modifier = Modifier.padding(8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "CAUSAL EVENT LOG (NO TIMER)",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = UnscOliveBright,
-                        )
-                        Text("${snap.simTimeSec.toInt()}s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        items(snap.events, key = { it.id }) { ev ->
-                            val tagColor = when {
-                                ev.isFlood -> FloodToxic
-                                ev.isAlert -> AlertAmber
-                                else -> PassiveBlue
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "[${ev.tag}] ${ev.message}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (ev.isAlert) tagColor else MaterialTheme.colorScheme.onSurface,
+                                text = "EVENT LOG",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = UnscOliveBright,
                             )
+                            Text(
+                                text = if (state.developerModeEnabled) "Diagnostic tags on · ${snap.simTimeSec.toInt()}s" else "Recent colony & fleet updates",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        IconButton(onClick = onToggleEventLog, modifier = Modifier.testTag("event_log_close")) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close Event Log", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    if (snap.events.isEmpty()) {
+                        Text(
+                            text = "No events yet.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(snap.events, key = { it.id }) { ev ->
+                                val tagColor = when {
+                                    ev.isFlood -> FloodToxic
+                                    ev.isAlert -> AlertAmber
+                                    else -> PassiveBlue
+                                }
+                                Text(
+                                    text = if (state.developerModeEnabled) "[${ev.tag}] ${ev.message}" else ev.message,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (ev.isAlert || ev.isFlood) tagColor else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -931,11 +871,48 @@ fun GameHudScreen(
     }
 }
 
+const val DOCK_MIN_TOUCH_DP = 48
+
+@Composable
+private fun DockActionChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    enabled: Boolean = true,
+) {
+    FilterChip(
+        selected = selected,
+        enabled = enabled,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                softWrap = false,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+        },
+        modifier = Modifier
+            .heightIn(min = DOCK_MIN_TOUCH_DP.dp)
+            .widthIn(min = 56.dp)
+            .testTag(testTag),
+    )
+}
+
 @Composable
 private fun LogisticsPill(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = color, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+        Text(value, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = color, maxLines = 1, softWrap = false)
     }
 }
 

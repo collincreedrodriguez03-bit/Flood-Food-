@@ -64,8 +64,8 @@ import com.example.ui.theme.VoidSlate
 import kotlin.math.roundToInt
 
 /**
- * Full Slice 1 Unit Sprite Sheet Preview Page displaying all 54 silhouettes:
- * UNSC (19: Space 6, Air 4, Ground 4, Infantry 5) + Passive (27) + Flood (8).
+ * Unit Sprite Sheet Preview Page displaying all 54 original locked silhouettes + 9 base buildings:
+ * UNSC (19: Space 6, Air 4, Ground 4, Infantry 5) + Base (9) + Passive (27) + Flood (8).
  * Includes Labels ON/OFF toggle for pure silhouette recognition testing,
  * 1x/2x/3x pixel zoom, and Infestation Overlay preview on passive buildings/vehicles.
  */
