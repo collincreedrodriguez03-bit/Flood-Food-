@@ -1,13 +1,17 @@
 package com.example
 
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.game.AppScreen
@@ -15,6 +19,7 @@ import com.example.game.GameViewModel
 import com.example.ui.GameHudScreen
 import com.example.ui.HowToPlayScreen
 import com.example.ui.MainMenuScreen
+import com.example.ui.SettingsDialog
 import com.example.ui.SpriteSheetScreen
 import com.example.ui.UnitIndexScreen
 import com.example.ui.theme.FloodFoodTheme
@@ -22,21 +27,17 @@ import com.example.ui.theme.FloodFoodTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // BUG 1 FIX: Force true full-screen sensorLandscape for menu, gameplay, space, and sub-screens
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         enableEdgeToEdge()
+        configureFullscreenLandscapeWindow()
+
         setContent {
             FloodFoodTheme {
                 val vm: GameViewModel = viewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
 
-                // Landscape RTS layout during gameplay; flexible orientation for menu & sprite sheet
-                LaunchedEffect(state.screen) {
-                    requestedOrientation = when (state.screen) {
-                        AppScreen.GAME -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    }
-                }
-
-                BackHandler(enabled = state.screen != AppScreen.MENU) {
+                BackHandler(enabled = state.showSettingsDialog || state.screen != AppScreen.MENU) {
                     vm.navigateBack()
                 }
 
@@ -46,11 +47,13 @@ class MainActivity : ComponentActivity() {
                         onSpriteSheetClick = vm::openSpriteSheet,
                         onUnitIndexClick = vm::openUnitIndex,
                         onHowToPlayClick = vm::openHowToPlay,
+                        onSettingsClick = vm::openSettingsDialog,
                     )
                     AppScreen.GAME -> GameHudScreen(
                         state = state,
                         onBackToMenu = vm::returnToMenu,
                         onOpenSpriteSheet = vm::openSpriteSheet,
+                        onOpenSettings = vm::openSettingsDialog,
                         onTogglePause = vm::togglePause,
                         onCycleSpeed = vm::cycleSpeed,
                         onToggleBoxSelect = vm::toggleBoxSelectMode,
@@ -100,7 +103,38 @@ class MainActivity : ComponentActivity() {
                         onBack = vm::navigateBack,
                     )
                 }
+
+                if (state.showSettingsDialog) {
+                    SettingsDialog(
+                        developerModeEnabled = state.developerModeEnabled,
+                        showWrapGrid = state.showWrapGrid,
+                        showEventLog = state.showEventLog,
+                        onSetDeveloperMode = vm::setDeveloperMode,
+                        onToggleWrapGrid = vm::toggleWrapGrid,
+                        onToggleEventLog = vm::toggleEventLog,
+                        onDismiss = vm::closeSettingsDialog,
+                    )
+                }
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            configureFullscreenLandscapeWindow()
+        }
+    }
+
+    private fun configureFullscreenLandscapeWindow() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 }

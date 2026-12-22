@@ -12,12 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,7 +85,7 @@ fun SpaceOverlayHud(
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(top = 56.dp, start = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -176,7 +175,7 @@ fun SpaceOverlayHud(
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(top = 56.dp, end = 8.dp)
                     .widthIn(min = 220.dp, max = 275.dp)
                     .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
@@ -299,9 +298,9 @@ fun SpaceOverlayHud(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .background(HudScrimStrong)
                 .border(0.5.dp, MetalBorder)
+                .displayCutoutPadding()
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,

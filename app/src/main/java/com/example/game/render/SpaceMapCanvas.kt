@@ -37,7 +37,6 @@ import com.example.game.sprites.SpriteAtlas
 import com.example.game.sprites.UnitSpriteId
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -69,18 +68,21 @@ fun SpaceMapCanvas(
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val sp = latestSpace
-                    val scale = min(size.width / sp.worldWidth, size.height / sp.worldHeight)
-                    val ox = (size.width - sp.worldWidth * scale) * 0.5f
-                    val oy = (size.height - sp.worldHeight * scale) * 0.5f
+                    val vp = ViewportMath.computeSpaceViewport(
+                        canvasWidth = size.width.toFloat(),
+                        canvasHeight = size.height.toFloat(),
+                        worldWidth = sp.worldWidth,
+                        worldHeight = sp.worldHeight,
+                    )
                     val hit = sp.locations.minByOrNull { loc ->
-                        val sx = ox + loc.x * scale
-                        val sy = oy + loc.y * scale
+                        val sx = vp.toScreenX(loc.x)
+                        val sy = vp.toScreenY(loc.y)
                         hypot(offset.x - sx, offset.y - sy)
                     }
                     if (hit != null) {
-                        val sx = ox + hit.x * scale
-                        val sy = oy + hit.y * scale
-                        if (hypot(offset.x - sx, offset.y - sy) <= 70f.coerceAtLeast(48f * scale)) {
+                        val sx = vp.toScreenX(hit.x)
+                        val sy = vp.toScreenY(hit.y)
+                        if (hypot(offset.x - sx, offset.y - sy) <= 72f.coerceAtLeast(50f * vp.uniformScale)) {
                             latestSelect(hit.id)
                         }
                     }
@@ -128,19 +130,18 @@ fun SpaceMapCanvas(
             }
         }
 
-        val scale = min(size.width / space.worldWidth, size.height / space.worldHeight)
-        val ox = (size.width - space.worldWidth * scale) * 0.5f
-        val oy = (size.height - space.worldHeight * scale) * 0.5f
+        val vp = ViewportMath.computeSpaceViewport(
+            canvasWidth = size.width,
+            canvasHeight = size.height,
+            worldWidth = space.worldWidth,
+            worldHeight = space.worldHeight,
+        )
+        val scale = vp.uniformScale
 
-        fun toScreen(wx: Float, wy: Float) = Offset(ox + wx * scale, oy + wy * scale)
+        fun toScreen(wx: Float, wy: Float) = Offset(vp.toScreenX(wx), vp.toScreenY(wy))
 
         val dashSeam = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
-        drawRect(
-            color = Color(0x554D6B5A),
-            topLeft = Offset(ox + 8f, oy + 8f),
-            size = Size(space.worldWidth * scale - 16f, space.worldHeight * scale - 16f),
-            style = Stroke(width = 1.6f, pathEffect = dashSeam),
-        )
+        // Edge-to-edge full-screen Space viewport (no boxed letterbox strip)
 
         // Subtle wrapped trade/transit guide cross-lanes connecting the 4 worlds
         val locs = space.locations
@@ -230,9 +231,7 @@ fun SpaceMapCanvas(
         // Draw Space Battle Laser / Plasma Tracers
         for (t in space.tracers) {
             val s1 = toScreen(t.x1, t.y1)
-            val dx = WrapMath.delta(t.x1, t.x2, space.worldWidth)
-            val dy = WrapMath.delta(t.y1, t.y2, space.worldHeight)
-            val s2 = Offset(s1.x + dx * scale, s1.y + dy * scale)
+            val s2 = Offset(s1.x + vp.deltaScreenX(t.x1, t.x2), s1.y + vp.deltaScreenY(t.y1, t.y2))
             val alpha = (t.ttl / t.maxTtl).coerceIn(0f, 1f)
             drawLine(Color(t.colorHex).copy(alpha = alpha), s1, s2, strokeWidth = 2.8f)
         }

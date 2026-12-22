@@ -184,11 +184,18 @@ fun BattlefieldCanvas(
                 }
             },
     ) {
-        val halfW = size.width * 0.5f
-        val halfH = size.height * 0.5f
+        val vp = ViewportMath.computePlanetViewport(
+            canvasWidth = size.width,
+            canvasHeight = size.height,
+            cameraX = camera.x,
+            cameraY = camera.y,
+            zoom = camera.zoom,
+        )
+        val halfW = vp.halfW
+        val halfH = vp.halfH
         val worldW = snapshot.worldWidth
         val worldH = snapshot.worldHeight
-        val zoom = camera.zoom
+        val zoom = vp.zoom
 
         fun toScreen(wx: Float, wy: Float): Offset {
             val dx = WrapMath.delta(camera.x, wx, worldW)
@@ -198,10 +205,10 @@ fun BattlefieldCanvas(
 
         // 1. Seamless wrapped tiled pixel ground
         val tileSizeWorld = 128f
-        val viewLeft = camera.x - halfW / zoom
-        val viewTop = camera.y - halfH / zoom
-        val viewRight = camera.x + halfW / zoom
-        val viewBottom = camera.y + halfH / zoom
+        val viewLeft = vp.viewLeft
+        val viewTop = vp.viewTop
+        val viewRight = vp.viewRight
+        val viewBottom = vp.viewBottom
 
         val startTileX = floor(viewLeft / tileSizeWorld).toInt()
         val endTileX = ceil(viewRight / tileSizeWorld).toInt()

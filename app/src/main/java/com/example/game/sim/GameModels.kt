@@ -68,7 +68,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once original PDF is attached.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.5"
+    const val BUILD_VERSION = "Build 1.0.7"
 
     // Doubled from Slice 1 (1600x1600) -> 3200x3200 placeholder for max separation
     const val WORLD_WIDTH = 3200f

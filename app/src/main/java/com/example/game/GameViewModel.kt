@@ -48,8 +48,12 @@ data class GameUiState(
     val showBuildMenu: Boolean = false,
     val buildGhost: BuildGhostState? = null,
     val rallyBuildingId: Int? = null,
-    val showWrapGrid: Boolean = false, // Clean normal play without grid/debug clutter; toggleable
-    val showEventLog: Boolean = false,
+    val developerModeEnabled: Boolean = false, // BUG 2 FIX: debug overlay strictly OFF by default
+    val showSettingsDialog: Boolean = false,
+    val showWrapGrid: Boolean = false, // Only shown when developerModeEnabled && showWrapGrid
+    val showEventLog: Boolean = false, // Only shown when developerModeEnabled && showEventLog
+    val lastTouchWorld: Pair<Float, Float>? = null, // Developer-only diagnostic
+    val currentFps: Int = 0, // Developer-only diagnostic
     val orderToast: String? = null,
     val orderToastTick: Int = 0,
     val transitionAlpha: Float = 0f,
@@ -70,6 +74,8 @@ class GameViewModel : ViewModel() {
 
     private var toastTtl = 0f
     private var isTransitioning = false
+    private var fpsFrameCount = 0
+    private var fpsAccumSec = 0f
 
     init {
         viewModelScope.launch {
@@ -79,6 +85,17 @@ class GameViewModel : ViewModel() {
                 val nowNs = System.nanoTime()
                 val rawDt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNs = nowNs
+
+                fpsFrameCount++
+                fpsAccumSec += rawDt
+                if (fpsAccumSec >= 0.5f) {
+                    val fps = (fpsFrameCount / fpsAccumSec).toInt().coerceIn(0, 240)
+                    fpsFrameCount = 0
+                    fpsAccumSec = 0f
+                    if (_uiState.value.developerModeEnabled) {
+                        _uiState.update { it.copy(currentFps = fps) }
+                    }
+                }
 
                 if (toastTtl > 0f) {
                     toastTtl -= rawDt
@@ -244,6 +261,7 @@ class GameViewModel : ViewModel() {
     fun navigateBack() {
         _uiState.update {
             when {
+                it.showSettingsDialog -> it.copy(showSettingsDialog = false)
                 it.screen == AppScreen.SPRITE_SHEET || it.screen == AppScreen.UNIT_INDEX || it.screen == AppScreen.HOW_TO_PLAY ->
                     it.copy(screen = it.previousScreen)
                 it.viewLayer == ViewLayer.SPACE -> it.copy(viewLayer = ViewLayer.PLANET)
@@ -404,12 +422,41 @@ class GameViewModel : ViewModel() {
         syncSnapshot()
     }
 
+    fun openSettingsDialog() {
+        _uiState.update { it.copy(showSettingsDialog = true) }
+    }
+
+    fun closeSettingsDialog() {
+        _uiState.update { it.copy(showSettingsDialog = false) }
+    }
+
+    fun setDeveloperMode(enabled: Boolean) {
+        _uiState.update {
+            if (enabled) {
+                it.copy(developerModeEnabled = true)
+            } else {
+                // Immediately clear all debug overlays when Developer Mode is turned OFF
+                it.copy(
+                    developerModeEnabled = false,
+                    showWrapGrid = false,
+                    showEventLog = false,
+                    lastTouchWorld = null,
+                    currentFps = 0,
+                )
+            }
+        }
+    }
+
     fun toggleWrapGrid() {
-        _uiState.update { it.copy(showWrapGrid = !it.showWrapGrid) }
+        _uiState.update {
+            if (!it.developerModeEnabled) it else it.copy(showWrapGrid = !it.showWrapGrid)
+        }
     }
 
     fun toggleEventLog() {
-        _uiState.update { it.copy(showEventLog = !it.showEventLog) }
+        _uiState.update {
+            if (!it.developerModeEnabled) it else it.copy(showEventLog = !it.showEventLog)
+        }
     }
 
     fun panCamera(deltaWorldX: Float, deltaWorldY: Float) {
@@ -463,6 +510,9 @@ class GameViewModel : ViewModel() {
         val state = _uiState.value
         val wx = WrapMath.wrap(worldX, sim.worldWidth)
         val wy = WrapMath.wrap(worldY, sim.worldHeight)
+        if (state.developerModeEnabled) {
+            _uiState.update { it.copy(lastTouchWorld = wx to wy) }
+        }
 
         when (state.mode) {
             InteractionMode.BUILD_GHOST -> {

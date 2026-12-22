@@ -9,12 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +39,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.CenterFocusWeak
@@ -89,6 +89,7 @@ fun GameHudScreen(
     state: GameUiState,
     onBackToMenu: () -> Unit,
     onOpenSpriteSheet: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onTogglePause: () -> Unit,
     onCycleSpeed: () -> Unit,
     onToggleBoxSelect: () -> Unit,
@@ -140,7 +141,7 @@ fun GameHudScreen(
                 camera = state.camera,
                 mode = state.mode,
                 buildGhost = state.buildGhost,
-                showWrapGrid = state.showWrapGrid,
+                showWrapGrid = state.developerModeEnabled && state.showWrapGrid,
                 onTapWorld = onTapWorld,
                 onMoveGhostWorld = onMoveGhostWorld,
                 onBoxSelectWorld = onBoxSelectWorld,
@@ -169,12 +170,12 @@ fun GameHudScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
                 .border(0.75.dp, MetalBorder),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .displayCutoutPadding()
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -252,11 +253,20 @@ fun GameHudScreen(
                     IconButton(onClick = onOpenSpriteSheet, modifier = Modifier.testTag("hud_sprites_button")) {
                         Icon(Icons.Filled.GridView, contentDescription = stringResource(R.string.cd_open_sprites), tint = MaterialTheme.colorScheme.onSurface)
                     }
-                    IconButton(onClick = onToggleEventLog, modifier = Modifier.testTag("hud_events_button")) {
+                    if (state.developerModeEnabled) {
+                        IconButton(onClick = onToggleEventLog, modifier = Modifier.testTag("hud_events_button")) {
+                            Icon(
+                                Icons.Filled.List,
+                                contentDescription = stringResource(R.string.cd_open_events),
+                                tint = if (state.showEventLog) UnscOliveBright else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("hud_settings_button")) {
                         Icon(
-                            Icons.Filled.List,
-                            contentDescription = stringResource(R.string.cd_open_events),
-                            tint = if (state.showEventLog) UnscOliveBright else MaterialTheme.colorScheme.onSurface,
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.cd_open_settings),
+                            tint = if (state.developerModeEnabled) AlertAmber else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     IconButton(onClick = onTogglePause, modifier = Modifier.testTag("hud_pause_button")) {
@@ -275,7 +285,7 @@ fun GameHudScreen(
             visible = state.orderToast != null,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(top = 56.dp),
         ) {
             Surface(
@@ -295,11 +305,11 @@ fun GameHudScreen(
         // --- Planet-Only Overlays (Objective Card, Minimap + Zoom Widget, Bottom Command Bar) ---
         if (!inSpace) {
             // Top-Left Compact Objective Card (concept target layout — NO debug overlay!)
-            if (!state.showEventLog) {
+            if (!(state.developerModeEnabled && state.showEventLog)) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .statusBarsPadding()
+                        .displayCutoutPadding()
                         .padding(top = 56.dp, start = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -413,7 +423,7 @@ fun GameHudScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(top = 56.dp, end = 8.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -468,13 +478,17 @@ fun GameHudScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val ghost = state.buildGhost
                 if (ghost != null && state.mode == InteractionMode.BUILD_GHOST) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .displayCutoutPadding(),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         BuildGhostBar(
                             ghost = ghost,
                             onConfirm = onConfirmBuildGhost,
@@ -494,7 +508,7 @@ fun GameHudScreen(
                             onCancelQueueItem = onCancelQueueItem,
                             onSetRallyClick = onStartSetRally,
                             onAutoStaff = onAutoStaff,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.displayCutoutPadding().padding(start = 8.dp),
                         )
                     } else if (unitSummary != null && snap.selectedMovableCount > 0 && !state.showBuildMenu) {
                         SelectedUnitPanel(
@@ -502,13 +516,13 @@ fun GameHudScreen(
                             selectedCount = snap.selectedMovableCount,
                             spriteId = snap.selectedUnitSpriteId,
                             hpRatio = snap.selectedUnitHpRatio,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.displayCutoutPadding().padding(start = 8.dp),
                         )
                     }
 
                     AnimatedVisibility(
                         visible = state.showBuildMenu,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier.displayCutoutPadding().padding(horizontal = 8.dp),
                     ) {
                         BuildMenuStrip(
                             supply = snap.supply,
@@ -529,6 +543,7 @@ fun GameHudScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .displayCutoutPadding()
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -598,12 +613,14 @@ fun GameHudScreen(
                                 label = { Text("Hold", style = MaterialTheme.typography.labelSmall) },
                                 modifier = Modifier.testTag("cmd_hold"),
                             )
-                            IconButton(onClick = onToggleWrapGrid, modifier = Modifier.testTag("cmd_toggle_grid")) {
-                                Icon(
-                                    Icons.Filled.GridOn,
-                                    contentDescription = stringResource(R.string.cd_toggle_grid),
-                                    tint = if (state.showWrapGrid) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            if (state.developerModeEnabled) {
+                                IconButton(onClick = onToggleWrapGrid, modifier = Modifier.testTag("cmd_toggle_grid")) {
+                                    Icon(
+                                        Icons.Filled.GridOn,
+                                        contentDescription = stringResource(R.string.cd_toggle_grid),
+                                        tint = if (state.showWrapGrid) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             FilterChip(
                                 selected = state.speedMultiplier > 1.5f,
@@ -635,12 +652,34 @@ fun GameHudScreen(
             }
         }
 
-        // --- Optional Causal Event Log Drawer ---
+        // --- Developer-Only Debug Strip (coordinates, touch point, FPS) — strictly OFF by default ---
+        if (state.developerModeEnabled) {
+            Surface(
+                color = HudScrimStrong,
+                shape = MaterialTheme.shapes.extraSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .displayCutoutPadding()
+                    .padding(bottom = 58.dp, end = 8.dp)
+                    .border(1.dp, AlertAmber.copy(alpha = 0.7f), MaterialTheme.shapes.extraSmall)
+                    .testTag("dev_debug_overlay"),
+            ) {
+                val touchStr = state.lastTouchWorld?.let { "${it.first.toInt()},${it.second.toInt()}" } ?: "--"
+                Text(
+                    text = "DEV · cam ${state.camera.x.toInt()},${state.camera.y.toInt()} · tap $touchStr · ${String.format("%.2f", state.camera.zoom)}x · ${state.currentFps}fps",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AlertAmber,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        // --- Developer-Only Causal Event Log Drawer (OFF by default) ---
         AnimatedVisibility(
-            visible = state.showEventLog,
+            visible = state.developerModeEnabled && state.showEventLog,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(top = 56.dp, start = 8.dp),
         ) {
             Surface(
