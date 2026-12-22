@@ -46,6 +46,8 @@ enum class OrderType {
     HOLD,
     WORK,
     STAFF,
+    PATROL,
+    ESCORT,
 }
 
 enum class GamePhase {
@@ -57,10 +59,12 @@ enum class GamePhase {
 }
 
 enum class InteractionMode {
-    COMMAND, // Tap friendly to select; tap world/enemy/passive to Move/Attack/Claim
-    BOX_SELECT, // Drag marquee rectangle to select multiple units
+    COMMAND, // Tap friendly to select; tap world/enemy/passive to Move/Attack/Claim/Dock
+    BOX_SELECT, // Drag marquee rectangle to select multiple units/ships
     BUILD_GHOST, // Position & confirm/cancel building placement ghost
-    SET_RALLY, // Tap world to place rally point for selected factory/HQ
+    SET_RALLY, // Tap world/space to place rally point for selected factory/HQ/world
+    PATROL, // Tap destination to set patrol loop endpoint for selected units/ships
+    ORBITAL_SUPPORT, // Planet only: tap target to trigger orbital fleet bombardment
 }
 
 /**
@@ -68,7 +72,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once original PDF is attached.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.7"
+    const val BUILD_VERSION = "Build 1.0.9"
 
     // Doubled from Slice 1 (1600x1600) -> 3200x3200 placeholder for max separation
     const val WORLD_WIDTH = 3200f
@@ -222,6 +226,11 @@ data class SimEntity(
     var muzzleFlashTimer: Float = 0f,
     var velocityX: Float = 0f, // Rusted-Warfare style air momentum
     var velocityY: Float = 0f,
+    var patrolAnchorX: Float = x,
+    var patrolAnchorY: Float = y,
+    var patrolForward: Boolean = true,
+    var escortTargetId: Int? = null,
+    var controlGroup: Int? = null,
     var alive: Boolean = true,
 ) {
     val canPlayerSelect: Boolean
@@ -362,4 +371,9 @@ data class SimSnapshot(
     val totalGlobalFloodNests: Int,
     val globalInfestationPercent: Int,
     val infestationThird: InfestationThird,
+    // Build 1.0.9 unified control groups & orbital support cooldown
+    val group1Count: Int = 0,
+    val group2Count: Int = 0,
+    val orbitalSupportReady: Boolean = false,
+    val orbitalSupportCooldownSec: Float = 0f,
 )

@@ -52,6 +52,16 @@ enum class SpaceActorKind(val label: String) {
     FLOOD_SPORE("Spore Cloud"),
 }
 
+enum class SpaceOrderType(val label: String) {
+    IDLE("Idle"),
+    MOVE("Move"),
+    ATTACK("Attack"),
+    HOLD("Hold"),
+    PATROL("Patrol"),
+    ESCORT("Escort"),
+    DOCK("Dock"),
+}
+
 data class StrategicLocation(
     val id: String,
     val name: String,
@@ -74,6 +84,9 @@ data class StrategicLocation(
     // Base capacity + tradeoff note per destination [PLACEHOLDER]
     val maxBaseLabel: String = "Max Base +1",
     val tradeoffNote: String = "Balanced colony terrain",
+    // Build 1.0.9 orbital fleet rally pin (wrapped space coordinates)
+    var rallyX: Float = WrapMath.wrap(x + 95f, SpaceCatalog.SPACE_WIDTH),
+    var rallyY: Float = WrapMath.wrap(y - 60f, SpaceCatalog.SPACE_HEIGHT),
 ) {
     val canLand: Boolean
         get() = owner != LocationOwner.FLOOD_HELD || floodNests == 0
@@ -102,6 +115,20 @@ data class SpaceActor(
     var attackCooldown: Float = 0f,
     var angleDeg: Float = 0f,
     var alive: Boolean = true,
+    // Build 1.0.9 unified RTS Space controls (free wrapped movement + orders + groups)
+    var orderType: SpaceOrderType = SpaceOrderType.IDLE,
+    var targetX: Float = x,
+    var targetY: Float = y,
+    var targetActorId: Int? = null,
+    var targetLocationId: String? = null,
+    var patrolAnchorX: Float = x,
+    var patrolAnchorY: Float = y,
+    var patrolForward: Boolean = true,
+    var escortTargetId: Int? = null,
+    var controlGroup: Int? = null,
+    val speed: Float = 88f,
+    val radius: Float = 24f,
+    val isPersistentShip: Boolean = false,
 )
 
 data class SpaceTracerEffect(
@@ -163,11 +190,19 @@ data class SpaceSimSnapshot(
     val globalInfestationPercent: Int,
     val infestationThird: InfestationThird,
     val spaceBattleActive: Boolean,
+    // Build 1.0.9 unified selection & control group summaries
+    val selectedSpaceCount: Int = 0,
+    val selectedSpaceSummary: String? = null,
+    val selectedSpaceActorId: Int? = null,
+    val selectedSpaceSpriteId: UnitSpriteId? = null,
+    val selectedSpaceHpRatio: Float = 0f,
+    val group1Count: Int = 0,
+    val group2Count: Int = 0,
 )
 
 object SpaceCatalog {
-    const val SPACE_WIDTH = 1600f
-    const val SPACE_HEIGHT = 960f
+    const val SPACE_WIDTH = 1800f
+    const val SPACE_HEIGHT = 1080f
 
     const val ID_FROZEN = "planet_frozen"
     const val ID_DESERT = "planet_desert"
@@ -175,9 +210,9 @@ object SpaceCatalog {
     const val ID_RING = "halo_ring"
 
     /**
-     * BUILD 1.0.5 LOCKED Space layout:
-     * ONLY 4 spread-out destinations: Frozen, Desert, Jungle (start), and Ring.
-     * NO ocean/lava. NO 3 locations per planet. Ring starts NOT consumed (< 100%).
+     * BUILD 1.0.8 LOCKED Space layout (WRAPPED Space ONLY):
+     * ONLY 4 destinations spread far apart diagonally (>= 611u wrapped distance between every pair,
+     * zero clustering, zero edge cutoff). Ring starts NOT consumed (< 100%).
      */
     fun generate4Destinations(activeSectorId: String = ID_JUNGLE): Pair<List<StrategicLocation>, String> {
         val locations = listOf(
@@ -185,8 +220,8 @@ object SpaceCatalog {
                 id = ID_FROZEN,
                 name = "Frozen Planet",
                 biome = LocationBiome.FROZEN,
-                x = 290f,
-                y = 210f,
+                x = 280f,
+                y = 260f,
                 owner = LocationOwner.PASSIVE,
                 infestationPercent = 0,
                 passiveCivilians = 14,
@@ -199,8 +234,8 @@ object SpaceCatalog {
                 id = ID_DESERT,
                 name = "Desert Planet",
                 biome = LocationBiome.DESERT,
-                x = 1280f,
-                y = 750f,
+                x = 1500f,
+                y = 780f,
                 owner = LocationOwner.PASSIVE,
                 infestationPercent = 0,
                 passiveCivilians = 16,
@@ -213,8 +248,8 @@ object SpaceCatalog {
                 id = activeSectorId,
                 name = "Jungle Planet",
                 biome = LocationBiome.JUNGLE,
-                x = 340f,
-                y = 720f,
+                x = 600f,
+                y = 820f,
                 owner = LocationOwner.CONTESTED,
                 infestationPercent = 0,
                 passiveCivilians = 16,
@@ -229,13 +264,13 @@ object SpaceCatalog {
                 maxBaseLabel = "Max Base + Colony Hub [PH]",
                 tradeoffNote = "Rich colony salvage · Dense spore cover",
             ),
-            // Ring starts CONTESTED / NOT consumed (LOCKED Build 1.0.5 rule!)
+            // Ring starts CONTESTED / NOT consumed (LOCKED rule!)
             StrategicLocation(
                 id = ID_RING,
                 name = "Ring Installation",
                 biome = LocationBiome.RING,
-                x = 1230f,
-                y = 240f,
+                x = 1180f,
+                y = 220f,
                 owner = LocationOwner.CONTESTED,
                 infestationPercent = 28,
                 passiveCivilians = 8,

@@ -2,6 +2,7 @@ package com.example.game
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.sim.ArenaMath
 import com.example.game.sim.BuildGhostState
 import com.example.game.sim.BuildingType
 import com.example.game.sim.GamePhase
@@ -10,6 +11,7 @@ import com.example.game.sim.InteractionMode
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.game.sim.SimSnapshot
+import com.example.game.sim.SpaceCatalog
 import com.example.game.sim.WrapMath
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,11 +45,18 @@ data class GameUiState(
     val viewLayer: ViewLayer = ViewLayer.PLANET,
     val snapshot: SimSnapshot,
     val camera: CameraState = CameraState(),
+    val spaceCameraX: Float = SpaceCatalog.SPACE_WIDTH * 0.5f, // WRAPPED Space camera X
+    val spaceCameraY: Float = SpaceCatalog.SPACE_HEIGHT * 0.5f, // WRAPPED Space camera Y
     val speedMultiplier: Float = 1f,
     val mode: InteractionMode = InteractionMode.COMMAND,
+    val spaceMode: InteractionMode = InteractionMode.COMMAND,
     val showBuildMenu: Boolean = false,
     val buildGhost: BuildGhostState? = null,
     val rallyBuildingId: Int? = null,
+    val showObjectiveCard: Boolean = true, // BUG 43: collapsible compact objective
+    val showMinimap: Boolean = true, // BUG 43: collapsible minimap
+    val showSpaceDestPanel: Boolean = false, // BUG 43: starts collapsed so starfield stays clean
+    val showSpaceInfoCard: Boolean = false, // BUG 43: collapsible orbital alert/infestation card
     val developerModeEnabled: Boolean = false, // BUG 2 FIX: debug overlay strictly OFF by default
     val showSettingsDialog: Boolean = false,
     val showWrapGrid: Boolean = false, // Only shown when developerModeEnabled && showWrapGrid
@@ -76,6 +85,8 @@ class GameViewModel : ViewModel() {
     private var isTransitioning = false
     private var fpsFrameCount = 0
     private var fpsAccumSec = 0f
+    private var planetViewportW = 1920f
+    private var planetViewportH = 1080f
 
     init {
         viewModelScope.launch {
@@ -127,9 +138,14 @@ class GameViewModel : ViewModel() {
                 snapshot = sim.snapshot(),
                 camera = CameraState(x = sim.hqPos.first + 95f, y = sim.hqPos.second - 95f, zoom = PlaceholderTuning.ZOOM_DEFAULT),
                 mode = InteractionMode.COMMAND,
+                spaceMode = InteractionMode.COMMAND,
                 showBuildMenu = false,
                 buildGhost = null,
                 rallyBuildingId = null,
+                showObjectiveCard = true,
+                showMinimap = true,
+                showSpaceDestPanel = false,
+                showSpaceInfoCard = false,
                 showEventLog = false,
                 orderToast = null,
                 transitionAlpha = 0f,
@@ -140,7 +156,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleSpaceView() {
-        // LOCKED RULE: viewing space / 12-location strategic layer is ALWAYS available!
+        // LOCKED RULE: viewing space / 4-world strategic layer is ALWAYS available!
         _uiState.update {
             val next = if (it.viewLayer == ViewLayer.PLANET) ViewLayer.SPACE else ViewLayer.PLANET
             it.copy(
@@ -149,17 +165,194 @@ class GameViewModel : ViewModel() {
                 buildGhost = null,
                 rallyBuildingId = null,
                 mode = InteractionMode.COMMAND,
+                spaceMode = InteractionMode.COMMAND,
             )
         }
-        val layer = _uiState.value.viewLayer
-        if (layer == ViewLayer.SPACE && !sim.snapshot().hasSpaceFleet) {
-            showToast("SPACE VIEW ONLY · NO SPACE FLEET YET")
+    }
+
+    fun toggleObjectiveCard() {
+        _uiState.update {
+            if (it.viewLayer == ViewLayer.SPACE) {
+                it.copy(showSpaceInfoCard = !it.showSpaceInfoCard)
+            } else {
+                it.copy(showObjectiveCard = !it.showObjectiveCard)
+            }
         }
+    }
+
+    fun toggleMinimap() {
+        _uiState.update { it.copy(showMinimap = !it.showMinimap) }
+    }
+
+    fun toggleSpaceDestPanel() {
+        _uiState.update { it.copy(showSpaceDestPanel = !it.showSpaceDestPanel) }
+    }
+
+    fun closeSpaceDestPanel() {
+        _uiState.update { it.copy(showSpaceDestPanel = false) }
     }
 
     fun selectSpaceLocation(locationId: String) {
         sim.selectStrategicLocation(locationId)
+        _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
+    }
+
+    fun onSpaceTap(worldX: Float, worldY: Float) {
+        val state = _uiState.value
+        val wx = WrapMath.wrap(worldX, SpaceCatalog.SPACE_WIDTH)
+        val wy = WrapMath.wrap(worldY, SpaceCatalog.SPACE_HEIGHT)
+        if (state.developerModeEnabled) {
+            _uiState.update { it.copy(lastTouchWorld = wx to wy) }
+        }
+
+        when (state.spaceMode) {
+            InteractionMode.PATROL -> {
+                if (sim.orderSpacePatrol(wx, wy)) showToast("FLEET: PATROL SET")
+                _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                return
+            }
+            InteractionMode.SET_RALLY -> {
+                val locId = sim.selectedLocationId ?: sim.activeLocationId
+                if (sim.setSpaceRallyPoint(locId, wx, wy)) showToast("ORBIT RALLY SET")
+                _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                return
+            }
+            else -> Unit
+        }
+
+        val friendlyShip = sim.spaceActors
+            .filter { it.alive && it.faction == com.example.game.sim.Faction.UNSC }
+            .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= it.radius + 36f }
+
+        val hasSelectedShips = sim.spaceActors.any { it.alive && it.faction == com.example.game.sim.Faction.UNSC && it.selected }
+
+        if (friendlyShip != null) {
+            if (hasSelectedShips && !friendlyShip.selected && friendlyShip.kind == com.example.game.sim.SpaceActorKind.UNSC_TRANSPORT &&
+                sim.spaceActors.any { it.selected && it.kind == com.example.game.sim.SpaceActorKind.UNSC_ESCORT }
+            ) {
+                if (sim.orderSpaceEscort(friendlyShip.id)) showToast("ESCORTING ${friendlyShip.label.uppercase()}")
+            } else {
+                sim.selectSpaceActorAt(wx, wy, extraTapTolerance = 36f)
+                showToast("SELECTED ${friendlyShip.label.uppercase()}")
+            }
+            syncSnapshot()
+            return
+        }
+
+        val tappedWorld = sim.strategicLocations
+            .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= 68f }
+
+        if (hasSelectedShips) {
+            sim.issueSpaceOrderAt(wx, wy, extraTapTolerance = 38f)?.let(::showToast)
+            if (tappedWorld != null) {
+                _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
+                return
+            }
+        } else if (tappedWorld != null) {
+            sim.selectStrategicLocation(tappedWorld.id)
+            _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
+            return
+        } else {
+            sim.clearSpaceSelection()
+            _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
+            return
+        }
         syncSnapshot()
+    }
+
+    fun onSpaceBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) {
+        val count = sim.selectSpaceBox(wx1, wy1, wx2, wy2)
+        showToast(if (count > 0) "SELECTED $count SHIP(S)" else "NO SHIPS IN BOX")
+        _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+    }
+
+    fun selectAllSpaceFleet() {
+        val n = sim.selectAllSpaceFleet()
+        showToast(if (n > 0) "FLEET SELECTED ($n)" else "NO SHIPS IN ORBIT")
+        syncSnapshot()
+    }
+
+    fun startSetSpaceRally() {
+        _uiState.update { it.copy(spaceMode = InteractionMode.SET_RALLY, showSpaceDestPanel = false) }
+        showToast("TAP SPACE TO SET ORBIT RALLY")
+    }
+
+    fun clearCurrentSelection() {
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            sim.clearSpaceSelection()
+        } else {
+            sim.clearSelection()
+        }
+        _uiState.update { it.copy(mode = InteractionMode.COMMAND, spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+    }
+
+    fun selectGroup(group: Int) {
+        val count = if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            sim.selectSpaceGroup(group)
+        } else {
+            sim.selectControlGroup(group)
+        }
+        showToast(if (count > 0) "GROUP $group ($count)" else "GROUP $group EMPTY")
+        syncSnapshot()
+    }
+
+    fun assignGroup(group: Int) {
+        val count = if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            sim.assignSpaceControlGroup(group)
+        } else {
+            sim.assignControlGroup(group)
+        }
+        showToast(if (count > 0) "SET GROUP $group ($count)" else "SELECT UNITS FIRST")
+        syncSnapshot()
+    }
+
+    fun togglePatrolMode() {
+        _uiState.update {
+            if (it.viewLayer == ViewLayer.SPACE) {
+                val next = if (it.spaceMode == InteractionMode.PATROL) InteractionMode.COMMAND else InteractionMode.PATROL
+                if (next == InteractionMode.PATROL) showToast("TAP SPACE FOR PATROL POINT")
+                it.copy(spaceMode = next)
+            } else {
+                val next = if (it.mode == InteractionMode.PATROL) InteractionMode.COMMAND else InteractionMode.PATROL
+                if (next == InteractionMode.PATROL) showToast("TAP MAP FOR PATROL POINT")
+                it.copy(mode = next, buildGhost = null, showBuildMenu = false)
+            }
+        }
+    }
+
+    fun toggleOrbitalSupportMode() {
+        val snap = sim.snapshot()
+        if (!snap.orbitalSupportReady) {
+            showToast(if (snap.hasSpaceFleet) "ORBITAL COOLDOWN ${snap.orbitalSupportCooldownSec.toInt()}s" else "NO FLEET IN ORBIT")
+            return
+        }
+        _uiState.update {
+            val next = if (it.mode == InteractionMode.ORBITAL_SUPPORT) InteractionMode.COMMAND else InteractionMode.ORBITAL_SUPPORT
+            if (next == InteractionMode.ORBITAL_SUPPORT) showToast("TAP BATTLEFIELD FOR ORBITAL SALVO")
+            it.copy(mode = next, buildGhost = null, showBuildMenu = false)
+        }
+    }
+
+    fun orderEscort() {
+        val ok = if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            sim.orderSpaceEscort()
+        } else {
+            sim.orderSelectedEscort()
+        }
+        showToast(if (ok) "ORDER: ESCORT" else "NEED ANOTHER ALLY TO ESCORT")
+        syncSnapshot()
+    }
+
+    fun orderDockOrClaim() {
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            val targetId = sim.selectedLocationId ?: sim.activeLocationId
+            if (sim.orderSpaceDockAt(targetId)) showToast("FLEET: DOCK AT WORLD")
+            syncSnapshot()
+        } else {
+            orderClaimNearest()
+        }
     }
 
     fun sendFleetStrike(locationId: String) {
@@ -309,8 +502,13 @@ class GameViewModel : ViewModel() {
 
     fun toggleBoxSelectMode() {
         _uiState.update {
-            val nextMode = if (it.mode == InteractionMode.BOX_SELECT) InteractionMode.COMMAND else InteractionMode.BOX_SELECT
-            it.copy(mode = nextMode, buildGhost = null, rallyBuildingId = null, showBuildMenu = false)
+            if (it.viewLayer == ViewLayer.SPACE) {
+                val nextMode = if (it.spaceMode == InteractionMode.BOX_SELECT) InteractionMode.COMMAND else InteractionMode.BOX_SELECT
+                it.copy(spaceMode = nextMode, showSpaceDestPanel = false)
+            } else {
+                val nextMode = if (it.mode == InteractionMode.BOX_SELECT) InteractionMode.COMMAND else InteractionMode.BOX_SELECT
+                it.copy(mode = nextMode, buildGhost = null, rallyBuildingId = null, showBuildMenu = false)
+            }
         }
     }
 
@@ -369,7 +567,7 @@ class GameViewModel : ViewModel() {
                 it.copy(
                     snapshot = sim.snapshot(),
                     buildGhost = g.copy(
-                        worldX = WrapMath.wrap(g.worldX + 32f, sim.worldWidth),
+                        worldX = ArenaMath.clampAxis(g.worldX + 32f, sim.worldWidth, g.buildingType.radius + 16f),
                         valid = nextCheck.valid,
                         reason = nextCheck.reason,
                     ),
@@ -459,13 +657,50 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    fun onPlanetViewportSizeChanged(widthPx: Float, heightPx: Float) {
+        if (widthPx <= 0f || heightPx <= 0f) return
+        planetViewportW = widthPx
+        planetViewportH = heightPx
+        _uiState.update { it.copy(camera = clampPlanetCamera(it.camera)) }
+    }
+
+    private fun clampPlanetCamera(cam: CameraState): CameraState {
+        val viewW = planetViewportW / cam.zoom
+        val viewH = planetViewportH / cam.zoom
+        return cam.copy(
+            x = ArenaMath.clampCameraAxis(cam.x, viewW, sim.worldWidth),
+            y = ArenaMath.clampCameraAxis(cam.y, viewH, sim.worldHeight),
+        )
+    }
+
     fun panCamera(deltaWorldX: Float, deltaWorldY: Float) {
         _uiState.update {
             it.copy(
-                camera = it.camera.copy(
-                    x = WrapMath.wrap(it.camera.x + deltaWorldX, sim.worldWidth),
-                    y = WrapMath.wrap(it.camera.y + deltaWorldY, sim.worldHeight),
+                camera = clampPlanetCamera(
+                    it.camera.copy(
+                        x = it.camera.x + deltaWorldX,
+                        y = it.camera.y + deltaWorldY,
+                    ),
                 ),
+            )
+        }
+    }
+
+    fun panSpaceCamera(deltaWorldX: Float, deltaWorldY: Float) {
+        // LOCKED RULE (Bug 37): Space strategic layer IS WRAPPED
+        _uiState.update {
+            it.copy(
+                spaceCameraX = WrapMath.wrap(it.spaceCameraX + deltaWorldX, SpaceCatalog.SPACE_WIDTH),
+                spaceCameraY = WrapMath.wrap(it.spaceCameraY + deltaWorldY, SpaceCatalog.SPACE_HEIGHT),
+            )
+        }
+    }
+
+    fun resetSpaceCamera() {
+        _uiState.update {
+            it.copy(
+                spaceCameraX = SpaceCatalog.SPACE_WIDTH * 0.5f,
+                spaceCameraY = SpaceCatalog.SPACE_HEIGHT * 0.5f,
             )
         }
     }
@@ -473,8 +708,10 @@ class GameViewModel : ViewModel() {
     fun zoomCamera(factor: Float) {
         _uiState.update {
             it.copy(
-                camera = it.camera.copy(
-                    zoom = (it.camera.zoom * factor).coerceIn(PlaceholderTuning.ZOOM_MIN, PlaceholderTuning.ZOOM_MAX),
+                camera = clampPlanetCamera(
+                    it.camera.copy(
+                        zoom = (it.camera.zoom * factor).coerceIn(PlaceholderTuning.ZOOM_MIN, PlaceholderTuning.ZOOM_MAX),
+                    ),
                 ),
             )
         }
@@ -485,31 +722,31 @@ class GameViewModel : ViewModel() {
     fun zoomOut() = zoomCamera(0.80f)
 
     fun jumpToHq() {
-        _uiState.update { it.copy(camera = it.camera.copy(x = sim.hqPos.first, y = sim.hqPos.second - 40f)) }
+        _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(x = sim.hqPos.first, y = sim.hqPos.second - 40f))) }
     }
 
     fun jumpToColony() {
-        _uiState.update { it.copy(camera = it.camera.copy(x = sim.colonyPos.first, y = sim.colonyPos.second)) }
+        _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(x = sim.colonyPos.first, y = sim.colonyPos.second))) }
     }
 
     fun jumpToNest() {
-        _uiState.update { it.copy(camera = it.camera.copy(x = sim.nestPos.first, y = sim.nestPos.second)) }
+        _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(x = sim.nestPos.first, y = sim.nestPos.second))) }
     }
 
     fun jumpCameraTo(wx: Float, wy: Float) {
         _uiState.update {
-            it.copy(camera = it.camera.copy(x = WrapMath.wrap(wx, sim.worldWidth), y = WrapMath.wrap(wy, sim.worldHeight)))
+            it.copy(camera = clampPlanetCamera(it.camera.copy(x = wx, y = wy)))
         }
     }
 
     fun resetZoom() {
-        _uiState.update { it.copy(camera = it.camera.copy(zoom = PlaceholderTuning.ZOOM_DEFAULT)) }
+        _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(zoom = PlaceholderTuning.ZOOM_DEFAULT))) }
     }
 
     fun onMapTap(worldX: Float, worldY: Float) {
         val state = _uiState.value
-        val wx = WrapMath.wrap(worldX, sim.worldWidth)
-        val wy = WrapMath.wrap(worldY, sim.worldHeight)
+        val wx = ArenaMath.clampAxis(worldX, sim.worldWidth, 0f)
+        val wy = ArenaMath.clampAxis(worldY, sim.worldHeight, 0f)
         if (state.developerModeEnabled) {
             _uiState.update { it.copy(lastTouchWorld = wx to wy) }
         }
@@ -528,14 +765,28 @@ class GameViewModel : ViewModel() {
                 _uiState.update { it.copy(mode = InteractionMode.COMMAND, rallyBuildingId = null, snapshot = sim.snapshot()) }
                 return
             }
+            InteractionMode.PATROL -> {
+                if (sim.orderSelectedPatrol(wx, wy)) showToast("ORDER: PATROL SET")
+                _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                return
+            }
+            InteractionMode.ORBITAL_SUPPORT -> {
+                if (sim.orderOrbitalSupportAt(wx, wy)) {
+                    showToast("ORBITAL SALVO INBOUND!")
+                } else {
+                    showToast("ORBITAL SUPPORT UNAVAILABLE")
+                }
+                _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                return
+            }
             else -> Unit
         }
 
         val tol = (26f / state.camera.zoom).coerceIn(22f, 46f)
         val friendlyHit = sim.entities
             .filter { it.canPlayerSelect }
-            .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, sim.worldWidth, sim.worldHeight) }
-            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, sim.worldWidth, sim.worldHeight) <= it.radius + tol }
+            .minByOrNull { ArenaMath.distance(wx, wy, it.x, it.y) }
+            ?.takeIf { ArenaMath.distance(wx, wy, it.x, it.y) <= it.radius + tol }
 
         val hasSelectedMovable = sim.entities.any { it.selected && it.isMovablePlayerUnit }
         val hasSelectedCiv = sim.entities.any { it.selected && it.kind == com.example.game.sim.EntityKind.CIVILIAN }
@@ -579,14 +830,24 @@ class GameViewModel : ViewModel() {
     }
 
     fun orderAttackNest() {
-        if (sim.orderSelectedAttackNest()) showToast("ORDER: ATTACK NEST")
-        syncSnapshot()
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            if (sim.orderSpaceAttackNearest()) showToast("FLEET: ATTACK NEAREST")
+            syncSnapshot()
+        } else {
+            if (sim.orderSelectedAttackNest()) showToast("ORDER: ATTACK NEST")
+            syncSnapshot()
+        }
     }
 
     fun orderHold() {
-        sim.orderSelectedHold()
-        showToast("ORDER: HOLD")
-        syncSnapshot()
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            if (sim.orderSpaceHold()) showToast("FLEET: HOLD")
+            syncSnapshot()
+        } else {
+            sim.orderSelectedHold()
+            showToast("ORDER: HOLD")
+            syncSnapshot()
+        }
     }
 
     private fun showToast(msg: String) {

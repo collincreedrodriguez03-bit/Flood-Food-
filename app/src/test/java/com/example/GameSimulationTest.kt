@@ -309,11 +309,12 @@ class GameSimulationTest {
         val sim = GameSimulation()
         sim.startGame()
         assertEquals(FloodStage.FERAL, sim.floodStage)
-        assertEquals(0, sim.spaceActors.size)
+        val initialSpaceActors = sim.spaceActors.size
+        assertTrue("Bug 42: Starting Escort + Transport + Ring patrol pods should exist", initialSpaceActors >= 4)
 
         sim.addFloodMassFromEvent(FloodStage.HIVE.massThreshold, "MASS_EVENT")
         assertEquals(FloodStage.HIVE, sim.floodStage)
-        assertTrue("Flood-held Ring should launch spore/pod on stage event", sim.spaceActors.isNotEmpty())
+        assertTrue("Flood-held Ring should launch spore/pod on stage event", sim.spaceActors.size > initialSpaceActors)
 
         sim.addFloodMassFromEvent(FloodStage.PROTO_GRAVEMIND.massThreshold - FloodStage.HIVE.massThreshold, "MASS_EVENT")
         assertEquals(FloodStage.PROTO_GRAVEMIND, sim.floodStage)
@@ -356,8 +357,8 @@ class GameSimulationTest {
         assertTrue("Ring must start NOT consumed (< 100%)", ring.infestationPercent < 100)
         assertEquals(LocationOwner.CONTESTED, ring.owner)
         assertTrue("Space view must ALWAYS be available", snap.canViewSpace)
-        assertFalse("Space control must require fleet present", snap.canControlSpace)
-        assertEquals(0, snap.playerSpaceVehicles)
+        assertTrue("Bug 42: Starting Escort + Transport unlocks Space control immediately", snap.canControlSpace)
+        assertEquals(2, snap.playerSpaceVehicles)
         assertNotNull("Random cargo manifest should be ready", snap.fleetCargoPreview)
     }
 
@@ -391,10 +392,10 @@ class GameSimulationTest {
         val parisSpec = UnitCatalog.SPACE_UNITS.first { it.spriteId == UnitSpriteId.PARIS }
         assertTrue(sim.queueUnit(airpad.id, parisSpec))
 
-        // Build Paris Frigate (18.5s build time)
+        // Build Paris Frigate (18.5s build time) -> adds 1 ship to starting 2-ship fleet
         repeat(450) { sim.tick(0.05f) } // 22.5s
-        assertTrue("Fleet control must unlock after launching a ship", sim.snapshot().spaceState.canControlSpace)
-        assertEquals(1, sim.playerSpaceVehicles)
+        assertTrue("Fleet control must remain unlocked after launching a ship", sim.snapshot().spaceState.canControlSpace)
+        assertEquals(3, sim.playerSpaceVehicles)
 
         // Test transport convoy delivery to Frozen Planet
         assertTrue(sim.sendTransportConvoy(SpaceCatalog.ID_FROZEN))
@@ -478,7 +479,7 @@ class GameSimulationTest {
 
         // Launch a Flood spore event from Ring
         sim.launchFloodSpaceEventFromHeldLocation(com.example.game.sim.SpaceActorKind.FLOOD_SPORE)
-        val spore = sim.spaceActors.first { it.faction == Faction.FLOOD }
+        val spore = sim.spaceActors.first { it.faction == Faction.FLOOD && !it.isPersistentShip }
         // Place within Jungle orbital defense range (210u)
         spore.x = jungle.x + 120f
         spore.y = jungle.y
@@ -517,6 +518,7 @@ class GameSimulationTest {
         assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
         val falcon = sim.entities.firstOrNull { it.spriteId == UnitSpriteId.FALCON }
         assertNotNull("Transport landing must deploy Falcon air unit", falcon)
+        // Clear any leftover starting ships only? No, keep fleet active; verify Falcon hovers near Airpad
         val x0 = falcon!!.x
         val y0 = falcon.y
         repeat(40) { sim.tick(0.05f) } // 2s idle hover-orbit around Airpad

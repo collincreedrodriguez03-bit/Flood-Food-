@@ -265,8 +265,8 @@ fun MainMenuScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    RuleBadge("Wrapped 3200² Map", PassiveBlue)
-                    RuleBadge("4-World Space Layer", PassiveBlue)
+                    RuleBadge("Planet Box Arena 3200²", PassiveBlue)
+                    RuleBadge("Wrapped 4-World Space", PassiveBlue)
                     RuleBadge("Flood Mass 0 Start", FloodToxic)
                     RuleBadge("No Pure Forms at Start", FloodToxic)
                     RuleBadge("Win: All Bodies + Nests", UnscOliveBright)
@@ -276,7 +276,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Build 1.0.7 · Original pixel art · 3 Planets + Ring · Space Battles · Infestation Thirds",
+                    text = "Build 1.0.9 · Original pixel art · Unified Planet & Space RTS Controls",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -37,7 +37,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.onSizeChanged
 import com.example.game.CameraState
+import com.example.game.sim.ArenaMath
 import com.example.game.sim.BuildGhostState
 import com.example.game.sim.BuildingType
 import com.example.game.sim.CorruptionPatch
@@ -48,7 +50,6 @@ import com.example.game.sim.OrderType
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.SimEntity
 import com.example.game.sim.SimSnapshot
-import com.example.game.sim.WrapMath
 import com.example.game.sprites.SpriteAtlas
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -80,6 +81,7 @@ fun BattlefieldCanvas(
     onBoxSelectWorld: (Float, Float, Float, Float) -> Unit,
     onPanWorld: (Float, Float) -> Unit,
     onZoom: (Float) -> Unit,
+    onViewportSizeChanged: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val groundTile = remember { SpriteAtlas.getGroundTile() }
@@ -89,11 +91,11 @@ fun BattlefieldCanvas(
         buildList {
             // Frame borders & pockets while keeping HQ, Colony, Roads, and Nest clear
             repeat(120) {
-                val tx = rng.nextFloat() * PlaceholderTuning.WORLD_WIDTH
-                val ty = rng.nextFloat() * PlaceholderTuning.WORLD_HEIGHT
-                val nearHq = WrapMath.distance(tx, ty, 512f, 2560f, 3200f, 3200f) < 330f
-                val nearColony = WrapMath.distance(tx, ty, 1600f, 1600f, 3200f, 3200f) < 360f
-                val nearNest = WrapMath.distance(tx, ty, 2688f, 512f, 3200f, 3200f) < 300f
+                val tx = rng.nextFloat() * (PlaceholderTuning.WORLD_WIDTH - 120f) + 60f
+                val ty = rng.nextFloat() * (PlaceholderTuning.WORLD_HEIGHT - 120f) + 60f
+                val nearHq = ArenaMath.distance(tx, ty, 512f, 2560f) < 330f
+                val nearColony = ArenaMath.distance(tx, ty, 1600f, 1600f) < 360f
+                val nearNest = ArenaMath.distance(tx, ty, 2688f, 512f) < 300f
                 val nearRoad1 = abs((tx + ty) - 3140f) < 120f
                 if (!nearHq && !nearColony && !nearNest && !nearRoad1) {
                     add(TreeCluster(tx, ty, 24f + rng.nextFloat() * 24f, rng.nextInt(3)))
@@ -115,6 +117,7 @@ fun BattlefieldCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { sz -> onViewportSizeChanged(sz.width.toFloat(), sz.height.toFloat()) }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val cam = latestCamera
@@ -197,36 +200,64 @@ fun BattlefieldCanvas(
         val worldH = snapshot.worldHeight
         val zoom = vp.zoom
 
-        fun toScreen(wx: Float, wy: Float): Offset {
-            val dx = WrapMath.delta(camera.x, wx, worldW)
-            val dy = WrapMath.delta(camera.y, wy, worldH)
-            return Offset(halfW + dx * zoom, halfH + dy * zoom)
+        fun toScreen(wx: Float, wy: Float): Offset =
+            Offset(halfW + (wx - camera.x) * zoom, halfH + (wy - camera.y) * zoom)
+
+        // 0. Dark out-of-bounds void outside BOX ARENA [0..worldW, 0..worldH]
+        drawRect(Color(0xFF070A08))
+
+        // 1. Bounded pixel ground ONLY inside BOX ARENA [0..worldW, 0..worldH]
+        val tileSizeWorld = 128f
+        val viewLeft = max(0f, vp.viewLeft)
+        val viewTop = max(0f, vp.viewTop)
+        val viewRight = min(worldW, vp.viewRight)
+        val viewBottom = min(worldH, vp.viewBottom)
+
+        val startTileX = floor(viewLeft / tileSizeWorld).toInt().coerceAtLeast(0)
+        val endTileX = (ceil(viewRight / tileSizeWorld).toInt() - 1).coerceAtMost((worldW / tileSizeWorld).toInt() - 1)
+        val startTileY = floor(viewTop / tileSizeWorld).toInt().coerceAtLeast(0)
+        val endTileY = (ceil(viewBottom / tileSizeWorld).toInt() - 1).coerceAtMost((worldH / tileSizeWorld).toInt() - 1)
+
+        if (endTileX >= startTileX && endTileY >= startTileY) {
+            for (ty in startTileY..endTileY) {
+                for (tx in startTileX..endTileX) {
+                    val sx = (tx * tileSizeWorld - camera.x) * zoom + halfW
+                    val sy = (ty * tileSizeWorld - camera.y) * zoom + halfH
+                    val dw = ceil(tileSizeWorld * zoom).toInt() + 1
+                    drawImage(
+                        image = groundTile,
+                        dstOffset = IntOffset(sx.roundToInt(), sy.roundToInt()),
+                        dstSize = IntSize(dw, dw),
+                        filterQuality = FilterQuality.None,
+                    )
+                }
+            }
         }
 
-        // 1. Seamless wrapped tiled pixel ground
-        val tileSizeWorld = 128f
-        val viewLeft = vp.viewLeft
-        val viewTop = vp.viewTop
-        val viewRight = vp.viewRight
-        val viewBottom = vp.viewBottom
-
-        val startTileX = floor(viewLeft / tileSizeWorld).toInt()
-        val endTileX = ceil(viewRight / tileSizeWorld).toInt()
-        val startTileY = floor(viewTop / tileSizeWorld).toInt()
-        val endTileY = ceil(viewBottom / tileSizeWorld).toInt()
-
-        for (ty in startTileY..endTileY) {
-            for (tx in startTileX..endTileX) {
-                val sx = (tx * tileSizeWorld - camera.x) * zoom + halfW
-                val sy = (ty * tileSizeWorld - camera.y) * zoom + halfH
-                val dw = ceil(tileSizeWorld * zoom).toInt() + 1
-                drawImage(
-                    image = groundTile,
-                    dstOffset = IntOffset(sx.roundToInt(), sy.roundToInt()),
-                    dstSize = IntSize(dw, dw),
-                    filterQuality = FilterQuality.None,
-                )
-            }
+        // Visible fortified BOX ARENA perimeter wall & corner bastions (NO planet wrap!)
+        val arenaTL = toScreen(0f, 0f)
+        val arenaSize = Size(worldW * zoom, worldH * zoom)
+        drawRect(Color(0xFF2B352A), arenaTL, arenaSize, style = Stroke(width = 14f * zoom.coerceAtLeast(0.6f)))
+        drawRect(Color(0xFFB4CC82).copy(alpha = 0.72f), arenaTL, arenaSize, style = Stroke(width = 2.6f))
+        val cornerSize = 18f * zoom.coerceAtLeast(0.75f)
+        listOf(
+            Offset(0f, 0f),
+            Offset(worldW, 0f),
+            Offset(0f, worldH),
+            Offset(worldW, worldH),
+        ).forEach { corner ->
+            val cp = toScreen(corner.x, corner.y)
+            drawRect(
+                color = Color(0xFFF2B63D),
+                topLeft = Offset(cp.x - cornerSize * 0.5f, cp.y - cornerSize * 0.5f),
+                size = Size(cornerSize, cornerSize),
+            )
+            drawRect(
+                color = Color(0xFF0E120F),
+                topLeft = Offset(cp.x - cornerSize * 0.5f, cp.y - cornerSize * 0.5f),
+                size = Size(cornerSize, cornerSize),
+                style = Stroke(width = 1.6f),
+            )
         }
 
         // 2. Environmental Landmarks: concrete aprons, colony roads, marsh ponds, tree pockets
@@ -249,70 +280,82 @@ fun BattlefieldCanvas(
             drawEntityCorruptionAura(sc, e.radius * zoom, e.id, pulse, if (e.isInfestedConversion) 1f else e.infestationProgress)
         }
 
-        // 4. Optional wrap seam grid OR build-placement snap grid
+        // 4. Optional Developer arena coordinate grid OR build-placement snap grid (clamped to box arena)
         if (showWrapGrid || buildGhost != null) {
             val gridStep = if (buildGhost != null) 64f else 240f
-            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-            val gx0 = floor(viewLeft / gridStep).toInt()
-            val gx1 = ceil(viewRight / gridStep).toInt()
+            val gx0 = floor(viewLeft / gridStep).toInt().coerceAtLeast(0)
+            val gx1 = ceil(viewRight / gridStep).toInt().coerceAtMost((worldW / gridStep).toInt())
+            val yStart = toScreen(0f, 0f).y.coerceIn(0f, size.height)
+            val yEnd = toScreen(0f, worldH).y.coerceIn(0f, size.height)
             for (gx in gx0..gx1) {
                 val wx = gx * gridStep
-                val isSeam = (WrapMath.wrap(wx, worldW) < 1f || WrapMath.wrap(wx, worldW) > worldW - 1f)
-                val sx = (wx - camera.x) * zoom + halfW
+                val sx = toScreen(wx, 0f).x
                 drawLine(
-                    color = if (isSeam) Color(0xAA7BE83A) else if (buildGhost != null) Color(0x2AFFFFFF) else Color(0x16FFFFFF),
-                    start = Offset(sx, 0f),
-                    end = Offset(sx, size.height),
-                    strokeWidth = if (isSeam) 2.4f else 1f,
-                    pathEffect = if (isSeam) dashEffect else null,
+                    color = if (buildGhost != null) Color(0x2AFFFFFF) else Color(0x1EFFFFFF),
+                    start = Offset(sx, yStart),
+                    end = Offset(sx, yEnd),
+                    strokeWidth = 1f,
                 )
             }
-            val gy0 = floor(viewTop / gridStep).toInt()
-            val gy1 = ceil(viewBottom / gridStep).toInt()
+            val gy0 = floor(viewTop / gridStep).toInt().coerceAtLeast(0)
+            val gy1 = ceil(viewBottom / gridStep).toInt().coerceAtMost((worldH / gridStep).toInt())
+            val xStart = toScreen(0f, 0f).x.coerceIn(0f, size.width)
+            val xEnd = toScreen(worldW, 0f).x.coerceIn(0f, size.width)
             for (gy in gy0..gy1) {
                 val wy = gy * gridStep
-                val isSeam = (WrapMath.wrap(wy, worldH) < 1f || WrapMath.wrap(wy, worldH) > worldH - 1f)
-                val sy = (wy - camera.y) * zoom + halfH
+                val sy = toScreen(0f, wy).y
                 drawLine(
-                    color = if (isSeam) Color(0xAA7BE83A) else if (buildGhost != null) Color(0x2AFFFFFF) else Color(0x16FFFFFF),
-                    start = Offset(0f, sy),
-                    end = Offset(size.width, sy),
-                    strokeWidth = if (isSeam) 2.4f else 1f,
-                    pathEffect = if (isSeam) dashEffect else null,
+                    color = if (buildGhost != null) Color(0x2AFFFFFF) else Color(0x1EFFFFFF),
+                    start = Offset(xStart, sy),
+                    end = Offset(xEnd, sy),
+                    strokeWidth = 1f,
                 )
             }
         }
 
-        // 5. Order lines & factory rally pins for selected entities
+        // 5. Order lines & factory rally pins for selected entities (strict Euclidean box arena lines)
         val dashOrder = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
         for (e in snapshot.entities) {
             if (!e.selected || !e.alive) continue
             if (e.isProducer) {
                 val s1 = toScreen(e.x, e.y)
-                val dx = WrapMath.delta(e.x, e.rallyX, worldW)
-                val dy = WrapMath.delta(e.y, e.rallyY, worldH)
-                val s2 = Offset(s1.x + dx * zoom, s1.y + dy * zoom)
+                val s2 = toScreen(e.rallyX, e.rallyY)
                 drawLine(Color(0xCCF2B63D), s1, s2, strokeWidth = 2f, pathEffect = dashOrder)
                 drawCircle(Color(0xFFF2B63D), radius = 6f, center = s2, style = Stroke(width = 2f))
                 drawCircle(Color(0xFFF2B63D), radius = 2.5f, center = s2)
             }
-            if (e.orderType == OrderType.MOVE || e.orderType == OrderType.ATTACK ||
-                e.orderType == OrderType.CLAIM || e.orderType == OrderType.STAFF
-            ) {
-                val s1 = toScreen(e.x, e.y)
-                val tx = e.targetEntityId?.let { tid -> snapshot.entities.firstOrNull { it.id == tid }?.x } ?: e.targetX
-                val ty = e.targetEntityId?.let { tid -> snapshot.entities.firstOrNull { it.id == tid }?.y } ?: e.targetY
-                val dx = WrapMath.delta(e.x, tx, worldW)
-                val dy = WrapMath.delta(e.y, ty, worldH)
-                val s2 = Offset(s1.x + dx * zoom, s1.y + dy * zoom)
-                val lineColor = when (e.orderType) {
-                    OrderType.ATTACK -> Color(0xCCE05246)
-                    OrderType.CLAIM -> Color(0xCC5FA8D3)
-                    OrderType.STAFF -> Color(0xCCF2B63D)
-                    else -> Color(0xAAB4CC82)
+            when (e.orderType) {
+                OrderType.MOVE, OrderType.ATTACK, OrderType.CLAIM, OrderType.STAFF -> {
+                    val s1 = toScreen(e.x, e.y)
+                    val tx = e.targetEntityId?.let { tid -> snapshot.entities.firstOrNull { it.id == tid }?.x } ?: e.targetX
+                    val ty = e.targetEntityId?.let { tid -> snapshot.entities.firstOrNull { it.id == tid }?.y } ?: e.targetY
+                    val s2 = toScreen(tx, ty)
+                    val lineColor = when (e.orderType) {
+                        OrderType.ATTACK -> Color(0xCCE05246)
+                        OrderType.CLAIM -> Color(0xCC5FA8D3)
+                        OrderType.STAFF -> Color(0xCCF2B63D)
+                        else -> Color(0xAAB4CC82)
+                    }
+                    drawLine(lineColor, s1, s2, strokeWidth = 1.8f, pathEffect = dashOrder)
+                    drawCircle(lineColor, radius = 4.5f, center = s2)
                 }
-                drawLine(lineColor, s1, s2, strokeWidth = 1.8f, pathEffect = dashOrder)
-                drawCircle(lineColor, radius = 4.5f, center = s2)
+                OrderType.PATROL -> {
+                    val s1 = toScreen(e.patrolAnchorX, e.patrolAnchorY)
+                    val s2 = toScreen(e.targetX, e.targetY)
+                    drawLine(Color(0xCC7BE8F8), s1, s2, strokeWidth = 1.8f, pathEffect = dashOrder)
+                    drawCircle(Color(0xFF7BE8F8), radius = 5f, center = s1, style = Stroke(width = 1.6f))
+                    drawCircle(Color(0xFF7BE8F8), radius = 5f, center = s2, style = Stroke(width = 1.6f))
+                }
+                OrderType.ESCORT -> {
+                    val ally = e.escortTargetId?.let { aid -> snapshot.entities.firstOrNull { it.id == aid && it.alive } }
+                    if (ally != null) {
+                        val s1 = toScreen(e.x, e.y)
+                        val s2 = toScreen(ally.x, ally.y)
+                        drawLine(Color(0xCCF2B63D), s1, s2, strokeWidth = 1.8f, pathEffect = dashOrder)
+                        drawCircle(Color(0xFFF2B63D), radius = 5f, center = s2, style = Stroke(width = 1.5f))
+                    }
+                }
+                else -> Unit
             }
         }
 
@@ -338,6 +381,18 @@ fun BattlefieldCanvas(
                 sc.y < -drawSizePx || sc.y > size.height + drawSizePx
             ) continue
             drawEntity(e, sc, zoom, nestPulse, simTimeSec = snapshot.simTimeSec, staffCount = snapshot.staffCounts[e.id] ?: 0)
+
+            // Compact control group badge (G1 / G2) on grouped selected units
+            if (e.selected && e.controlGroup != null && zoom >= 0.7f) {
+                val gTag = textMeasurer.measure(
+                    text = "G${e.controlGroup}",
+                    style = TextStyle(color = Color(0xFFE6F4A8), fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                )
+                val gx = sc.x + e.radius * zoom * 0.55f
+                val gy = sc.y - e.radius * zoom * 0.85f
+                drawRect(Color(0xDD101510), Offset(gx - 2f, gy - 1f), Size(gTag.size.width + 4f, gTag.size.height + 2f))
+                drawText(gTag, topLeft = Offset(gx, gy))
+            }
 
             // Crisp diegetic building labels (HQ, Barracks, Reactor, Mine, Clinic, Warehouse...) — NOT debug overlays
             if (zoom >= 0.85f &&
@@ -388,9 +443,7 @@ fun BattlefieldCanvas(
         // 8. Tracers
         for (t in snapshot.tracers) {
             val s1 = toScreen(t.x1, t.y1)
-            val dx = WrapMath.delta(t.x1, t.x2, worldW)
-            val dy = WrapMath.delta(t.y1, t.y2, worldH)
-            val s2 = Offset(s1.x + dx * zoom, s1.y + dy * zoom)
+            val s2 = toScreen(t.x2, t.y2)
             val alpha = (t.ttl / t.maxTtl).coerceIn(0f, 1f)
             drawLine(Color(t.colorHex).copy(alpha = alpha), s1, s2, strokeWidth = 2.8f)
         }
@@ -427,7 +480,7 @@ fun BattlefieldCanvas(
         }
 
         // 11. Subtle atmospheric edge vignette (intensifies near corruption & higher Global Infestation Third!)
-        val nestDist = WrapMath.distance(camera.x, camera.y, snapshot.nestPos.first, snapshot.nestPos.second, worldW, worldH)
+        val nestDist = ArenaMath.distance(camera.x, camera.y, snapshot.nestPos.first, snapshot.nestPos.second)
         val dreadRatio = (1f - (nestDist / 1200f)).coerceIn(0f, 1f)
         val thirdBoost = snapshot.infestationThird.ordinal * 0.08f
         val vigColor = Color(
@@ -468,21 +521,13 @@ private fun DrawScope.drawEnvironmentalLandmarks(
     val hq = toScreen(snapshot.hqPos.first, snapshot.hqPos.second)
     val col = toScreen(snapshot.colonyPos.first, snapshot.colonyPos.second)
     val out = toScreen(2480f, 780f)
-    val dHqCol = WrapMath.distance(snapshot.hqPos.first, snapshot.hqPos.second, snapshot.colonyPos.first, snapshot.colonyPos.second, snapshot.worldWidth, snapshot.worldHeight)
+    val dHqCol = ArenaMath.distance(snapshot.hqPos.first, snapshot.hqPos.second, snapshot.colonyPos.first, snapshot.colonyPos.second)
     if (dHqCol < 2200f) {
-        val hqToCol = Offset(
-            hq.x + WrapMath.delta(snapshot.hqPos.first, snapshot.colonyPos.first, snapshot.worldWidth) * zoom,
-            hq.y + WrapMath.delta(snapshot.hqPos.second, snapshot.colonyPos.second, snapshot.worldHeight) * zoom,
-        )
-        drawLine(Color(0xFF423929), hq, hqToCol, strokeWidth = 42f * zoom, cap = StrokeCap.Round)
-        drawLine(Color(0xFF544731), hq, hqToCol, strokeWidth = 24f * zoom, cap = StrokeCap.Round)
+        drawLine(Color(0xFF423929), hq, col, strokeWidth = 42f * zoom, cap = StrokeCap.Round)
+        drawLine(Color(0xFF544731), hq, col, strokeWidth = 24f * zoom, cap = StrokeCap.Round)
     }
-    val colToOut = Offset(
-        col.x + WrapMath.delta(snapshot.colonyPos.first, 2480f, snapshot.worldWidth) * zoom,
-        col.y + WrapMath.delta(snapshot.colonyPos.second, 780f, snapshot.worldHeight) * zoom,
-    )
-    drawLine(Color(0xFF3E3528), col, colToOut, strokeWidth = 30f * zoom, cap = StrokeCap.Round)
-    drawLine(Color(0xFF4E4332), col, colToOut, strokeWidth = 16f * zoom, cap = StrokeCap.Round)
+    drawLine(Color(0xFF3E3528), col, out, strokeWidth = 30f * zoom, cap = StrokeCap.Round)
+    drawLine(Color(0xFF4E4332), col, out, strokeWidth = 16f * zoom, cap = StrokeCap.Round)
 
     // Concrete apron under player HQ pocket
     val basePad = toScreen(512f, 2560f)
@@ -807,12 +852,23 @@ fun TacticalMinimap(
                 }
                 drawCircle(col, r, Offset(e.x * sx, e.y * sy))
             }
-            val cx = WrapMath.wrap(camera.x, snapshot.worldWidth) * sx
-            val cy = WrapMath.wrap(camera.y, snapshot.worldHeight) * sy
+            // Visible Box Arena inner border on minimap (NO planet wrap)
+            drawRect(
+                color = Color(0xAA8AA066),
+                topLeft = Offset(0.5f, 0.5f),
+                size = Size(size.width - 1f, size.height - 1f),
+                style = Stroke(width = 1.6f),
+            )
+            val rectW = 22f
+            val rectH = 16f
+            val cx = (ArenaMath.clampAxis(camera.x, snapshot.worldWidth, 0f) * sx)
+                .coerceIn(rectW * 0.5f, (size.width - rectW * 0.5f).coerceAtLeast(rectW * 0.5f))
+            val cy = (ArenaMath.clampAxis(camera.y, snapshot.worldHeight, 0f) * sy)
+                .coerceIn(rectH * 0.5f, (size.height - rectH * 0.5f).coerceAtLeast(rectH * 0.5f))
             drawRect(
                 color = Color(0xDDFFFFFF),
-                topLeft = Offset(cx - 11f, cy - 8f),
-                size = Size(22f, 16f),
+                topLeft = Offset(cx - rectW * 0.5f, cy - rectH * 0.5f),
+                size = Size(rectW, rectH),
                 style = Stroke(width = 1.4f),
             )
         }

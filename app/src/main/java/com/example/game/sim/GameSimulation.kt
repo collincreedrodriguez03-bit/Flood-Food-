@@ -71,12 +71,13 @@ class GameSimulation(
     var selectedLocationId: String? = null
     var floodStartRingId: String = SpaceCatalog.ID_RING
         private set
-    var playerSpaceVehicles: Int = 0 // 0 at start -> Space View is always viewable, fleet control locked until ship built/present
+    var playerSpaceVehicles: Int = 0
         private set
     val fleetSpriteIds = mutableListOf<UnitSpriteId>()
     private var nextSpaceActorId = 1
     private var nextSpaceAlertId = 1
     private var fleetCargoPreview: String? = null
+    private var orbitalSupportCooldownSec: Float = 0f
 
     var hqPos: Pair<Float, Float> = 512f to 2560f
         private set
@@ -114,6 +115,7 @@ class GameSimulation(
         spaceAlerts.clear()
         nextSpaceActorId = 1
         nextSpaceAlertId = 1
+        orbitalSupportCooldownSec = 0f
         playerSpaceVehicles = 0
         fleetSpriteIds.clear()
         fleetCargoPreview = SpaceCatalog.rollRandomCargo(rng).summary()
@@ -122,8 +124,10 @@ class GameSimulation(
         strategicLocations.addAll(locs)
         floodStartRingId = ringId
         selectedLocationId = activeLocationId
-        addSpaceAlert(floodStartRingId, "Ring outbreak detected (NOT yet consumed)", isFlood = true)
-        addSpaceAlert(activeLocationId, "Feral Flood Nest active on Jungle Planet", isFlood = true)
+        // BUG 42: Spawn starting UNSC Escort + Transport fleet orbiting Jungle Planet so Space controls are immediately testable!
+        spawnStartingSpaceFleet()
+        addSpaceAlert(floodStartRingId, "Ring outbreak + feral pods spotted (NOT yet consumed)", isFlood = true)
+        addSpaceAlert(activeLocationId, "Starting Escort + Transport fleet online in Jungle orbit", isFlood = false)
         phase = if (startPlaying) GamePhase.PLAYING else GamePhase.MENU
 
         // 1. Player UNSC Start Pocket — SW (max practical wrapped distance on 3200x3200 torus!)
@@ -132,16 +136,25 @@ class GameSimulation(
         val mine = spawnUnscBuilding(BuildingType.MINE, 384f, 2560f)
         val reactor = spawnUnscBuilding(BuildingType.REACTOR, 640f, 2560f)
 
-        // Starting mobile force (2 Marine squads selected by default so player can act immediately)
-        spawnCombatUnit(UnitCatalog.specFor(UnitSpriteId.MARINE_SQUAD)!!, 464f, 2440f, selected = true)
-        spawnCombatUnit(UnitCatalog.specFor(UnitSpriteId.MARINE_SQUAD)!!, 560f, 2440f, selected = true)
+        // Starting mobile force (2 Marine squads selected by default + Group 1 + autonomous perimeter patrol)
+        val m1 = spawnCombatUnit(UnitCatalog.specFor(UnitSpriteId.MARINE_SQUAD)!!, 464f, 2440f, selected = true)
+        val m2 = spawnCombatUnit(UnitCatalog.specFor(UnitSpriteId.MARINE_SQUAD)!!, 560f, 2440f, selected = true)
+        m1.controlGroup = 1
+        m2.controlGroup = 1
+        m1.orderType = OrderType.PATROL
+        m1.patrolAnchorX = 464f; m1.patrolAnchorY = 2440f
+        m1.targetX = 464f; m1.targetY = 2368f
+        m2.orderType = OrderType.PATROL
+        m2.patrolAnchorX = 560f; m2.patrolAnchorY = 2440f
+        m2.targetX = 560f; m2.targetY = 2368f
 
-        // 5 civilian workers (all 5 visual job variants), staffed on Mine & Reactor right away
+        // 5 civilian workers (all 5 visual job variants), staffed on Mine & Reactor right away (Group 2)
         val c1 = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, 384f, 2624f)
         val c2 = spawnCivilian(UnitSpriteId.CIV_ENGINEER, Faction.UNSC, 424f, 2608f)
         val c3 = spawnCivilian(UnitSpriteId.CIV_SCIENTIST, Faction.UNSC, 640f, 2624f)
         val c4 = spawnCivilian(UnitSpriteId.CIV_MEDIC, Faction.UNSC, 488f, 2636f)
         val c5 = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.UNSC, 575f, 2500f)
+        listOf(c1, c2, c3, c4, c5).forEach { it.controlGroup = 2 }
         assignWorkerToBuilding(c1, mine)
         assignWorkerToBuilding(c2, mine)
         assignWorkerToBuilding(c3, reactor)
@@ -163,10 +176,13 @@ class GameSimulation(
         spawnVehicle(UnitSpriteId.CIV_AMBULANCE, Faction.PASSIVE, 1720f, 1615f)
         spawnVehicle(UnitSpriteId.CIV_ENG_VEHICLE, Faction.PASSIVE, 1595f, 1445f)
 
-        // Neutral passive workers at colony + small outpost away from Nest aggro (player can rescue/claim before Flood reaches it!)
-        spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 1565f, 1575f)
-        spawnCivilian(UnitSpriteId.CIV_ENGINEER, Faction.PASSIVE, 1640f, 1555f)
-        spawnCivilian(UnitSpriteId.CIV_SCIENTIST, Faction.PASSIVE, 1645f, 1615f)
+        // Neutral passive workers at colony with gentle local patrol routes (non-static, stays passive!)
+        val pw1 = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 1565f, 1575f)
+        pw1.orderType = OrderType.PATROL; pw1.patrolAnchorX = 1565f; pw1.patrolAnchorY = 1575f; pw1.targetX = 1625f; pw1.targetY = 1555f
+        val pw2 = spawnCivilian(UnitSpriteId.CIV_ENGINEER, Faction.PASSIVE, 1640f, 1555f)
+        pw2.orderType = OrderType.PATROL; pw2.patrolAnchorX = 1640f; pw2.patrolAnchorY = 1555f; pw2.targetX = 1580f; pw2.targetY = 1615f
+        val pw3 = spawnCivilian(UnitSpriteId.CIV_SCIENTIST, Faction.PASSIVE, 1645f, 1615f)
+        pw3.orderType = OrderType.PATROL; pw3.patrolAnchorX = 1645f; pw3.patrolAnchorY = 1615f; pw3.targetX = 1610f; pw3.targetY = 1660f
         spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2260f, 940f) // Outpost risk zone — untouched at start
         spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 2280f, 980f)
 
@@ -174,17 +190,28 @@ class GameSimulation(
         // Build 1.0.5 LOCKED RULE: ZERO Pure Forms at start — Pure Forms unlock ONLY after Hive/Coordinated Mass!
         nestPos = 2688f to 512f
         spawnFloodNest(nestPos.first, nestPos.second)
-        spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2585f, 580f)
-        spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2655f, 615f)
-        spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2740f, 590f)
-        spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2610f, 445f)
-        spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2575f, 515f)
-        spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2635f, 600f)
-        spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2755f, 535f)
-        spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2555f, 560f)
-        spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2645f, 435f)
-        spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2615f, 540f)
-        spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2705f, 460f)
+        val guards = listOf(
+            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2585f, 580f),
+            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2655f, 615f),
+            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2740f, 590f),
+            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2610f, 445f),
+            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2575f, 515f),
+            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2635f, 600f),
+            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2755f, 535f),
+            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2555f, 560f),
+            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2645f, 435f),
+            spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2615f, 540f),
+            spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2705f, 460f),
+        )
+        // Local Nest-perimeter patrol only (keeps Nest alive, never rushes colony, zero idle Mass gain!)
+        guards.forEachIndexed { idx, g ->
+            val a = idx * 0.58f
+            g.orderType = OrderType.PATROL
+            g.patrolAnchorX = g.x
+            g.patrolAnchorY = g.y
+            g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a).toFloat() * 110f, worldWidth, g.radius + 16f)
+            g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a).toFloat() * 110f, worldHeight, g.radius + 16f)
+        }
 
         // Horror biomass corruption anchored strictly around the Flood Nest (grows ONLY from events/conversions)
         corruptionPatches.add(CorruptionPatch(nestPos.first, nestPos.second, 360f, 1.0f, 101))
@@ -197,7 +224,7 @@ class GameSimulation(
                 (it.kind == EntityKind.CIVILIAN && it.faction == Faction.PASSIVE)
         }.coerceAtLeast(1)
 
-        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready (3200×3200 · 4 Space Worlds). Feral Nest (no start Pure Forms) · Mass = 0.")
+        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Unified Planet/Space RTS · Escort+Transport online · Mass = 0.")
     }
 
     fun startGame() {
@@ -215,8 +242,9 @@ class GameSimulation(
     // ---------- Spawners ----------
 
     fun spawnUnscBuilding(type: BuildingType, x: Float, y: Float): SimEntity {
-        val wx = WrapMath.wrap(x, worldWidth)
-        val wy = WrapMath.wrap(y, worldHeight)
+        val margin = type.radius + 16f
+        val wx = ArenaMath.clampAxis(x, worldWidth, margin)
+        val wy = ArenaMath.clampAxis(y, worldHeight, margin)
         val e = SimEntity(
             id = nextEntityId++,
             faction = Faction.UNSC,
@@ -228,8 +256,8 @@ class GameSimulation(
             hp = type.maxHp,
             maxHp = type.maxHp,
             buildingType = type,
-            rallyX = WrapMath.wrap(wx, worldWidth),
-            rallyY = WrapMath.wrap(wy - type.radius - 58f, worldHeight),
+            rallyX = ArenaMath.clampAxis(wx, worldWidth, 24f),
+            rallyY = ArenaMath.clampAxis(wy - type.radius - 58f, worldHeight, 24f),
         )
         entities.add(e)
         return e
@@ -242,8 +270,8 @@ class GameSimulation(
             faction = Faction.UNSC,
             kind = kind,
             spriteId = spec.spriteId,
-            x = WrapMath.wrap(x, worldWidth),
-            y = WrapMath.wrap(y, worldHeight),
+            x = ArenaMath.clampAxis(x, worldWidth, spec.radius + 8f),
+            y = ArenaMath.clampAxis(y, worldHeight, spec.radius + 8f),
             radius = spec.radius,
             hp = spec.maxHp,
             maxHp = spec.maxHp,
@@ -262,8 +290,8 @@ class GameSimulation(
             faction = faction,
             kind = EntityKind.CIVILIAN,
             spriteId = variant,
-            x = WrapMath.wrap(x, worldWidth),
-            y = WrapMath.wrap(y, worldHeight),
+            x = ArenaMath.clampAxis(x, worldWidth, 20f),
+            y = ArenaMath.clampAxis(y, worldHeight, 20f),
             radius = 12f,
             hp = PlaceholderTuning.HP_CIVILIAN,
             maxHp = PlaceholderTuning.HP_CIVILIAN,
@@ -278,8 +306,8 @@ class GameSimulation(
             faction = faction,
             kind = EntityKind.PASSIVE_BUILDING,
             spriteId = spriteId,
-            x = WrapMath.wrap(x, worldWidth),
-            y = WrapMath.wrap(y, worldHeight),
+            x = ArenaMath.clampAxis(x, worldWidth, 48f),
+            y = ArenaMath.clampAxis(y, worldHeight, 48f),
             radius = 32f,
             hp = PlaceholderTuning.HP_PASSIVE_BUILDING,
             maxHp = PlaceholderTuning.HP_PASSIVE_BUILDING,
@@ -294,8 +322,8 @@ class GameSimulation(
             faction = faction,
             kind = EntityKind.PASSIVE_VEHICLE,
             spriteId = spriteId,
-            x = WrapMath.wrap(x, worldWidth),
-            y = WrapMath.wrap(y, worldHeight),
+            x = ArenaMath.clampAxis(x, worldWidth, 30f),
+            y = ArenaMath.clampAxis(y, worldHeight, 30f),
             radius = 22f,
             hp = PlaceholderTuning.HP_PASSIVE_VEHICLE,
             maxHp = PlaceholderTuning.HP_PASSIVE_VEHICLE,
@@ -310,8 +338,8 @@ class GameSimulation(
             faction = Faction.FLOOD,
             kind = EntityKind.FLOOD_NEST,
             spriteId = UnitSpriteId.FLOOD_NEST,
-            x = WrapMath.wrap(x, worldWidth),
-            y = WrapMath.wrap(y, worldHeight),
+            x = ArenaMath.clampAxis(x, worldWidth, 60f),
+            y = ArenaMath.clampAxis(y, worldHeight, 60f),
             radius = 44f,
             hp = PlaceholderTuning.HP_FLOOD_NEST,
             maxHp = PlaceholderTuning.HP_FLOOD_NEST,
@@ -342,8 +370,8 @@ class GameSimulation(
             faction = Faction.FLOOD,
             kind = kind,
             spriteId = sprite,
-            x = WrapMath.wrap(x, worldWidth),
-            y = WrapMath.wrap(y, worldHeight),
+            x = ArenaMath.clampAxis(x, worldWidth, radius + 8f),
+            y = ArenaMath.clampAxis(y, worldHeight, radius + 8f),
             radius = radius,
             hp = hp,
             maxHp = hp,
@@ -360,10 +388,15 @@ class GameSimulation(
         } else {
             PlaceholderTuning.BUILD_GRID_LARGE
         }
-        return WrapMath.wrap(round(rawCoord / step) * step, maxAxis)
+        val margin = type.radius + 16f
+        return ArenaMath.clampAxis(round(rawCoord / step) * step, maxAxis, margin)
     }
 
     fun checkBuildPlacement(type: BuildingType, rawX: Float, rawY: Float): BuildPlacementCheck {
+        val margin = type.radius + 16f
+        if (rawX < margin || rawX > worldWidth - margin || rawY < margin || rawY > worldHeight - margin) {
+            return BuildPlacementCheck(false, "Outside arena boundary")
+        }
         val x = snapBuildCoord(type, rawX, worldWidth)
         val y = snapBuildCoord(type, rawY, worldHeight)
         if (supply < type.supplyCost) return BuildPlacementCheck(false, "Need ${type.supplyCost} Supply")
@@ -380,7 +413,7 @@ class GameSimulation(
                 type == BuildingType.WALL && other.buildingType == BuildingType.WALL -> 28f
                 else -> type.gridFootprint + other.radius + 4f
             }
-            if (WrapMath.distance(x, y, other.x, other.y, worldWidth, worldHeight) < minDist) {
+            if (ArenaMath.distance(x, y, other.x, other.y) < minDist) {
                 return if (other.kind == EntityKind.FLOOD_NEST) {
                     BuildPlacementCheck(false, "Too close to Flood Nest")
                 } else {
@@ -453,8 +486,8 @@ class GameSimulation(
 
     fun setRallyPoint(buildingId: Int, wx: Float, wy: Float) {
         val bldg = entities.firstOrNull { it.id == buildingId && it.isProducer } ?: return
-        bldg.rallyX = WrapMath.wrap(wx, worldWidth)
-        bldg.rallyY = WrapMath.wrap(wy, worldHeight)
+        bldg.rallyX = ArenaMath.clampAxis(wx, worldWidth, 24f)
+        bldg.rallyY = ArenaMath.clampAxis(wy, worldHeight, 24f)
         bursts.add(BurstEffect(bldg.rallyX, bldg.rallyY, 24f, 0xFFF2B63DL, 0.45f, 0.45f))
         logEvent("RALLY", "${bldg.displayName} rally point set")
     }
@@ -621,8 +654,8 @@ class GameSimulation(
         val cAng = Math.toRadians(baseAngle.toDouble())
         corruptionPatches.add(
             CorruptionPatch(
-                x = WrapMath.wrap(nest.x + cos(cAng).toFloat() * (140f + wavesLaunched * 28f), worldWidth),
-                y = WrapMath.wrap(nest.y + sin(cAng).toFloat() * (140f + wavesLaunched * 28f), worldHeight),
+                x = ArenaMath.clampAxis(nest.x + cos(cAng).toFloat() * (140f + wavesLaunched * 28f), worldWidth, 64f),
+                y = ArenaMath.clampAxis(nest.y + sin(cAng).toFloat() * (140f + wavesLaunched * 28f), worldHeight, 64f),
                 radius = 120f + rng.nextFloat() * 65f,
                 intensity = 0.65f,
                 seed = 700 + wavesLaunched * 31,
@@ -633,7 +666,341 @@ class GameSimulation(
         logEvent("WAVE", "Wave #$wavesLaunched (${floodStage.label}) launched from consumption/attack Mass!", isFlood = true, isAlert = true)
     }
 
-    // ---------- Space Strategic Layer (4 Wrapped Destinations + Full Space Battles) ----------
+    // ---------- Space Strategic Layer (4 Wrapped Destinations + Full Unified RTS Space Controls) ----------
+
+    private fun spawnStartingSpaceFleet() {
+        val jungle = strategicLocations.firstOrNull { it.id == activeLocationId } ?: return
+        val ring = strategicLocations.firstOrNull { it.id == floodStartRingId }
+        val cargo = SpaceCatalog.rollRandomCargo(rng)
+        fleetCargoPreview = cargo.summary()
+
+        // Starting UNSC Transport (Phoenix) gently patrolling Jungle Planet orbit
+        val transport = SpaceActor(
+            id = nextSpaceActorId++,
+            kind = SpaceActorKind.UNSC_TRANSPORT,
+            faction = Faction.UNSC,
+            label = "UNSC Transport",
+            x = WrapMath.wrap(jungle.x - 95f, SpaceCatalog.SPACE_WIDTH),
+            y = WrapMath.wrap(jungle.y - 55f, SpaceCatalog.SPACE_HEIGHT),
+            originId = jungle.id,
+            targetId = jungle.id,
+            spriteId = UnitSpriteId.PHOENIX,
+            cargoSummary = cargo.summary(),
+            hp = 290f,
+            maxHp = 290f,
+            damage = 16f,
+            attackRange = 160f,
+            fireInterval = 0.9f,
+            orderType = SpaceOrderType.PATROL,
+            patrolAnchorX = WrapMath.wrap(jungle.x - 95f, SpaceCatalog.SPACE_WIDTH),
+            patrolAnchorY = WrapMath.wrap(jungle.y - 55f, SpaceCatalog.SPACE_HEIGHT),
+            targetX = WrapMath.wrap(jungle.x + 85f, SpaceCatalog.SPACE_WIDTH),
+            targetY = WrapMath.wrap(jungle.y + 65f, SpaceCatalog.SPACE_HEIGHT),
+            controlGroup = 1,
+            speed = 76f,
+            radius = 28f,
+            isPersistentShip = true,
+        )
+        // Starting UNSC Escort (Paris Frigate) actively escorting the Transport
+        val escort = SpaceActor(
+            id = nextSpaceActorId++,
+            kind = SpaceActorKind.UNSC_ESCORT,
+            faction = Faction.UNSC,
+            label = "UNSC Escort",
+            x = WrapMath.wrap(jungle.x - 30f, SpaceCatalog.SPACE_WIDTH),
+            y = WrapMath.wrap(jungle.y - 105f, SpaceCatalog.SPACE_HEIGHT),
+            originId = jungle.id,
+            targetId = jungle.id,
+            spriteId = UnitSpriteId.PARIS,
+            strikePower = 4,
+            hp = 320f,
+            maxHp = 320f,
+            damage = 34f,
+            attackRange = 200f,
+            fireInterval = 0.65f,
+            orderType = SpaceOrderType.ESCORT,
+            escortTargetId = transport.id,
+            controlGroup = 1,
+            speed = 104f,
+            radius = 28f,
+            isPersistentShip = true,
+        )
+        spaceActors.add(transport)
+        spaceActors.add(escort)
+        fleetSpriteIds.add(UnitSpriteId.PARIS)
+        fleetSpriteIds.add(UnitSpriteId.PHOENIX)
+        playerSpaceVehicles = fleetSpriteIds.size
+
+        // Two feral Flood Spore Pods patrolling near Ring Installation (NOT attacking Jungle at t=0!)
+        if (ring != null) {
+            listOf(-120f to -30f, 115f to 45f).forEachIndexed { idx, (ox, oy) ->
+                val ax = WrapMath.wrap(ring.x + ox, SpaceCatalog.SPACE_WIDTH)
+                val ay = WrapMath.wrap(ring.y + oy, SpaceCatalog.SPACE_HEIGHT)
+                spaceActors.add(
+                    SpaceActor(
+                        id = nextSpaceActorId++,
+                        kind = SpaceActorKind.FLOOD_POD,
+                        faction = Faction.FLOOD,
+                        label = "Ring Spore Pod ${idx + 1}",
+                        x = ax,
+                        y = ay,
+                        originId = ring.id,
+                        targetId = ring.id,
+                        spriteId = UnitSpriteId.FLOOD_INFECTION,
+                        hp = 105f,
+                        maxHp = 105f,
+                        damage = 12f,
+                        attackRange = 135f,
+                        fireInterval = 0.95f,
+                        orderType = SpaceOrderType.PATROL,
+                        patrolAnchorX = ax,
+                        patrolAnchorY = ay,
+                        targetX = WrapMath.wrap(ring.x - ox * 0.85f, SpaceCatalog.SPACE_WIDTH),
+                        targetY = WrapMath.wrap(ring.y - oy * 0.85f, SpaceCatalog.SPACE_HEIGHT),
+                        speed = 54f,
+                        radius = 24f,
+                        isPersistentShip = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun selectSpaceActorAt(wx: Float, wy: Float, extraTapTolerance: Float = 30f): SpaceActor? {
+        val hit = spaceActors
+            .filter { it.alive && it.faction == Faction.UNSC }
+            .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= it.radius + extraTapTolerance }
+        spaceActors.forEach { it.selected = false }
+        if (hit != null) hit.selected = true
+        return hit
+    }
+
+    fun selectSpaceBox(wx1: Float, wy1: Float, wx2: Float, wy2: Float): Int {
+        val dxSpan = WrapMath.delta(wx1, wx2, SpaceCatalog.SPACE_WIDTH)
+        val dySpan = WrapMath.delta(wy1, wy2, SpaceCatalog.SPACE_HEIGHT)
+        val halfW = abs(dxSpan) * 0.5f + 22f
+        val halfH = abs(dySpan) * 0.5f + 22f
+        val cx = WrapMath.wrap(wx1 + dxSpan * 0.5f, SpaceCatalog.SPACE_WIDTH)
+        val cy = WrapMath.wrap(wy1 + dySpan * 0.5f, SpaceCatalog.SPACE_HEIGHT)
+        var count = 0
+        spaceActors.forEach { a ->
+            val inside = a.alive && a.faction == Faction.UNSC &&
+                abs(WrapMath.delta(cx, a.x, SpaceCatalog.SPACE_WIDTH)) <= halfW &&
+                abs(WrapMath.delta(cy, a.y, SpaceCatalog.SPACE_HEIGHT)) <= halfH
+            a.selected = inside
+            if (inside) count++
+        }
+        return count
+    }
+
+    fun selectAllSpaceFleet(): Int {
+        var count = 0
+        spaceActors.forEach { a ->
+            val sel = a.alive && a.faction == Faction.UNSC
+            a.selected = sel
+            if (sel) count++
+        }
+        return count
+    }
+
+    fun clearSpaceSelection() {
+        spaceActors.forEach { it.selected = false }
+    }
+
+    fun assignSpaceControlGroup(group: Int): Int {
+        if (group !in 1..2) return 0
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return 0
+        spaceActors.filter { it.controlGroup == group }.forEach { it.controlGroup = null }
+        selected.forEach { it.controlGroup = group }
+        return selected.size
+    }
+
+    fun selectSpaceGroup(group: Int): Int {
+        var count = 0
+        spaceActors.forEach { a ->
+            val match = a.alive && a.faction == Faction.UNSC && a.controlGroup == group
+            a.selected = match
+            if (match) count++
+        }
+        return count
+    }
+
+    fun issueSpaceOrderAt(wx: Float, wy: Float, extraTapTolerance: Float = 32f): String? {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return null
+        val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
+        val ty = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
+
+        val tappedEnemy = spaceActors
+            .filter { it.alive && it.faction == Faction.FLOOD }
+            .minByOrNull { WrapMath.distance(tx, ty, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+            ?.takeIf { WrapMath.distance(tx, ty, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= it.radius + extraTapTolerance }
+
+        if (tappedEnemy != null) {
+            selected.forEach { s ->
+                s.orderType = SpaceOrderType.ATTACK
+                s.targetActorId = tappedEnemy.id
+                s.targetLocationId = null
+                s.escortTargetId = null
+                s.targetX = tappedEnemy.x
+                s.targetY = tappedEnemy.y
+            }
+            spaceBursts.add(SpaceBurstEffect(tappedEnemy.x, tappedEnemy.y, 34f, 0xFFE05246L, 0.4f, 0.4f))
+            return "FLEET: ATTACK ${tappedEnemy.kind.label.uppercase()}"
+        }
+
+        val tappedWorld = strategicLocations
+            .minByOrNull { WrapMath.distance(tx, ty, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+            ?.takeIf { WrapMath.distance(tx, ty, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= 68f }
+
+        if (tappedWorld != null) {
+            val isHostile = tappedWorld.owner == LocationOwner.FLOOD_HELD || (tappedWorld.floodBodies > 0 && tappedWorld.id != activeLocationId)
+            selected.forEach { s ->
+                s.orderType = if (isHostile && s.kind == SpaceActorKind.UNSC_ESCORT) SpaceOrderType.ATTACK else SpaceOrderType.DOCK
+                s.targetActorId = null
+                s.escortTargetId = null
+                s.targetLocationId = tappedWorld.id
+                s.targetX = tappedWorld.x
+                s.targetY = tappedWorld.y
+            }
+            selectedLocationId = tappedWorld.id
+            spaceBursts.add(SpaceBurstEffect(tappedWorld.x, tappedWorld.y, 44f, if (isHostile) 0xFFE05246L else 0xFF5FA8D3L, 0.45f, 0.45f))
+            return if (isHostile) "FLEET: ENGAGE ${tappedWorld.name.uppercase()}" else "FLEET: DOCK AT ${tappedWorld.name.uppercase()}"
+        }
+
+        return orderSpaceMove(tx, ty)
+    }
+
+    fun orderSpaceMove(wx: Float, wy: Float): String {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return "NO SHIPS SELECTED"
+        val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
+        val ty = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
+        selected.forEachIndexed { idx, s ->
+            val ox = if (selected.size > 1) ((idx % 3) - 1f) * 44f else 0f
+            val oy = if (selected.size > 1) (idx / 3) * 44f else 0f
+            s.orderType = SpaceOrderType.MOVE
+            s.targetActorId = null
+            s.targetLocationId = null
+            s.escortTargetId = null
+            s.targetX = WrapMath.wrap(tx + ox, SpaceCatalog.SPACE_WIDTH)
+            s.targetY = WrapMath.wrap(ty + oy, SpaceCatalog.SPACE_HEIGHT)
+        }
+        spaceBursts.add(SpaceBurstEffect(tx, ty, 32f, 0xFFB4CC82L, 0.4f, 0.4f))
+        return "FLEET: MOVE"
+    }
+
+    fun orderSpaceAttackNearest(): Boolean {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return false
+        val first = selected.first()
+        val enemy = spaceActors
+            .filter { it.alive && it.faction == Faction.FLOOD }
+            .minByOrNull { WrapMath.distance(first.x, first.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+        if (enemy != null) {
+            selected.forEach { s ->
+                s.orderType = SpaceOrderType.ATTACK
+                s.targetActorId = enemy.id
+                s.targetLocationId = null
+                s.escortTargetId = null
+                s.targetX = enemy.x
+                s.targetY = enemy.y
+            }
+            addSpaceAlert(enemy.targetId, "Fleet engaging ${enemy.kind.label}!", isFlood = false)
+            return true
+        }
+        val hostileWorld = strategicLocations.firstOrNull { it.floodBodies > 0 || it.floodNests > 0 } ?: return false
+        selected.forEach { s ->
+            s.orderType = SpaceOrderType.ATTACK
+            s.targetActorId = null
+            s.targetLocationId = hostileWorld.id
+            s.escortTargetId = null
+            s.targetX = hostileWorld.x
+            s.targetY = hostileWorld.y
+        }
+        return true
+    }
+
+    fun orderSpaceHold(): Boolean {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return false
+        selected.forEach { s ->
+            s.orderType = SpaceOrderType.HOLD
+            s.targetActorId = null
+            s.targetLocationId = null
+            s.escortTargetId = null
+            s.targetX = s.x
+            s.targetY = s.y
+        }
+        return true
+    }
+
+    fun orderSpacePatrol(wx: Float, wy: Float): Boolean {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return false
+        val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
+        val ty = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
+        selected.forEachIndexed { idx, s ->
+            val off = if (selected.size > 1) idx * 28f - 14f else 0f
+            s.orderType = SpaceOrderType.PATROL
+            s.patrolAnchorX = s.x
+            s.patrolAnchorY = s.y
+            s.patrolForward = true
+            s.targetActorId = null
+            s.targetLocationId = null
+            s.escortTargetId = null
+            s.targetX = WrapMath.wrap(tx + off, SpaceCatalog.SPACE_WIDTH)
+            s.targetY = WrapMath.wrap(ty + off * 0.5f, SpaceCatalog.SPACE_HEIGHT)
+        }
+        spaceBursts.add(SpaceBurstEffect(tx, ty, 30f, 0xFF7BE8F8L, 0.4f, 0.4f))
+        return true
+    }
+
+    fun orderSpaceEscort(targetActorId: Int? = null): Boolean {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (selected.isEmpty()) return false
+        val selectedIds = selected.map { it.id }.toSet()
+        val escortTarget = if (targetActorId != null) {
+            spaceActors.firstOrNull { it.id == targetActorId && it.alive && it.faction == Faction.UNSC }
+        } else {
+            spaceActors.firstOrNull { it.alive && it.faction == Faction.UNSC && it.id !in selectedIds && it.kind == SpaceActorKind.UNSC_TRANSPORT }
+                ?: spaceActors.firstOrNull { it.alive && it.faction == Faction.UNSC && it.id !in selectedIds }
+        } ?: return false
+        selected.forEach { s ->
+            if (s.id != escortTarget.id) {
+                s.orderType = SpaceOrderType.ESCORT
+                s.escortTargetId = escortTarget.id
+                s.targetActorId = null
+                s.targetLocationId = null
+            }
+        }
+        return true
+    }
+
+    fun orderSpaceDockAt(locationId: String): Boolean {
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val loc = strategicLocations.firstOrNull { it.id == locationId } ?: return false
+        if (selected.isEmpty()) return false
+        selected.forEach { s ->
+            s.orderType = SpaceOrderType.DOCK
+            s.targetLocationId = loc.id
+            s.targetActorId = null
+            s.escortTargetId = null
+            s.targetX = loc.x
+            s.targetY = loc.y
+        }
+        return true
+    }
+
+    fun setSpaceRallyPoint(locationId: String, wx: Float, wy: Float): Boolean {
+        val loc = strategicLocations.firstOrNull { it.id == locationId } ?: return false
+        loc.rallyX = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
+        loc.rallyY = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
+        spaceBursts.add(SpaceBurstEffect(loc.rallyX, loc.rallyY, 28f, 0xFFF2B63DL, 0.45f, 0.45f))
+        return true
+    }
 
     fun launchFloodSpaceEventFromHeldLocation(forceKind: SpaceActorKind? = null) {
         val held = strategicLocations.filter { it.owner == LocationOwner.FLOOD_HELD }
@@ -671,6 +1038,16 @@ class GameSimulation(
                 maxHp = hp,
                 damage = dmg,
                 attackRange = range,
+                orderType = SpaceOrderType.DOCK,
+                targetLocationId = target.id,
+                targetX = target.x,
+                targetY = target.y,
+                speed = when (kind) {
+                    SpaceActorKind.FLOOD_POD -> 90f
+                    SpaceActorKind.FLOOD_INFECTED_SHIP -> 72f
+                    SpaceActorKind.FLOOD_SPORE -> 62f
+                    else -> 54f
+                },
             ),
         )
         addSpaceAlert(target.id, "${origin.name} launched ${kind.label} toward ${target.name}", isFlood = true)
@@ -725,6 +1102,11 @@ class GameSimulation(
                 maxHp = 150f,
                 damage = 8f,
                 attackRange = 110f,
+                orderType = SpaceOrderType.DOCK,
+                targetLocationId = target.id,
+                targetX = target.x,
+                targetY = target.y,
+                speed = 92f,
             ),
         )
         addSpaceAlert(target.id, "Civilian Convoy departed for ${target.name}", isFlood = false)
@@ -776,6 +1158,11 @@ class GameSimulation(
                 maxHp = 260f,
                 damage = 18f,
                 attackRange = 155f,
+                orderType = SpaceOrderType.DOCK,
+                targetLocationId = target.id,
+                targetX = target.x,
+                targetY = target.y,
+                speed = 98f,
             ),
         )
         addSpaceAlert(target.id, "Convoy dispatched to ${target.name} (${cargo.summary()})", isFlood = false)
@@ -810,6 +1197,11 @@ class GameSimulation(
                 damage = shipDmg,
                 attackRange = 195f,
                 fireInterval = 0.7f,
+                orderType = SpaceOrderType.ATTACK,
+                targetLocationId = target.id,
+                targetX = target.x,
+                targetY = target.y,
+                speed = 135f,
             ),
         )
         addSpaceAlert(target.id, "${shipSprite.displayName} dispatched to strike ${target.name}!", isFlood = false)
@@ -829,12 +1221,13 @@ class GameSimulation(
         spaceBursts.removeAll { it.ttl <= 0f }
 
         // 1. Orbital Defense platforms auto-engage approaching Flood Space actors!
+        // Skip local feral patrol pods belonging to the same Ring so they orbit calmly until engaged.
         for (loc in strategicLocations) {
             if (loc.orbitalAttackCooldown > 0f) loc.orbitalAttackCooldown = max(0f, loc.orbitalAttackCooldown - dt)
             if (loc.orbitalDefenseHp <= 0f || loc.owner == LocationOwner.FLOOD_HELD) continue
             if (loc.orbitalAttackCooldown <= 0f) {
                 val threat = spaceActors
-                    .filter { it.alive && it.faction == Faction.FLOOD }
+                    .filter { it.alive && it.faction == Faction.FLOOD && !(it.originId == loc.id && it.orderType == SpaceOrderType.PATROL) }
                     .minByOrNull { WrapMath.distance(loc.x, loc.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
                     ?.takeIf { WrapMath.distance(loc.x, loc.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= 210f }
                 if (threat != null) {
@@ -850,119 +1243,102 @@ class GameSimulation(
             }
         }
 
-        // 2. Space ship-to-ship & pod combat!
+        // 2. Space ship-to-ship & pod combat (auto-fires in range, respects focused ATTACK target)
         val living = spaceActors.filter { it.alive }
         for (actor in living) {
             if (actor.attackCooldown > 0f) actor.attackCooldown = max(0f, actor.attackCooldown - dt)
             if (actor.attackCooldown > 0f) continue
-            val enemy = living
+            val focused = actor.targetActorId?.let { tid -> living.firstOrNull { it.id == tid && it.alive && it.faction != actor.faction } }
+            val enemy = focused?.takeIf {
+                WrapMath.distance(actor.x, actor.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= actor.attackRange
+            } ?: living
                 .filter { it.alive && it.faction != actor.faction }
                 .minByOrNull { WrapMath.distance(actor.x, actor.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
                 ?.takeIf { WrapMath.distance(actor.x, actor.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= actor.attackRange }
             if (enemy != null) {
                 actor.attackCooldown = actor.fireInterval
                 enemy.hp -= actor.damage
+                val dx = WrapMath.delta(actor.x, enemy.x, SpaceCatalog.SPACE_WIDTH)
+                val dy = WrapMath.delta(actor.y, enemy.y, SpaceCatalog.SPACE_HEIGHT)
+                actor.angleDeg = WrapMath.angleDegUp(dx, dy)
                 val tracerCol = if (actor.faction == Faction.FLOOD) 0xFF7BE83AL else 0xFFFFE082L
                 spaceTracers.add(SpaceTracerEffect(actor.x, actor.y, enemy.x, enemy.y, tracerCol, 0.20f, 0.20f))
                 if (enemy.hp <= 0f) {
                     enemy.alive = false
                     spaceBursts.add(SpaceBurstEffect(enemy.x, enemy.y, 40f, if (enemy.faction == Faction.FLOOD) 0xFF7BE83AL else 0xFFE05246L, 0.5f, 0.5f))
-                    addSpaceAlert(actor.targetId, "${actor.kind.label} destroyed ${enemy.kind.label} in orbit!", isFlood = actor.faction == Faction.FLOOD)
+                    addSpaceAlert(actor.targetLocationId ?: actor.targetId, "${actor.label} destroyed ${enemy.kind.label} in orbit!", isFlood = actor.faction == Faction.FLOOD)
+                    if (actor.targetActorId == enemy.id) {
+                        actor.targetActorId = null
+                        if (actor.orderType == SpaceOrderType.ATTACK && actor.targetLocationId == null) actor.orderType = SpaceOrderType.HOLD
+                    }
                 }
             }
         }
 
-        // 3. Wrapped toroidal transit & arrival impacts
+        // 3. Free-steering wrapped toroidal navigation for ALL Space actors (Move, Attack, Hold, Patrol, Escort, Dock)
         val finished = mutableListOf<SpaceActor>()
         for (actor in spaceActors) {
             if (!actor.alive) {
                 finished.add(actor)
                 continue
             }
-            val o = strategicLocations.firstOrNull { it.id == actor.originId } ?: continue
-            val t = strategicLocations.firstOrNull { it.id == actor.targetId } ?: continue
-            val speed = when (actor.kind) {
-                SpaceActorKind.FLOOD_POD -> 0.08f
-                SpaceActorKind.FLOOD_SPORE -> 0.05f
-                SpaceActorKind.FLOOD_CARRIER -> 0.04f
-                SpaceActorKind.FLOOD_INFECTED_SHIP -> 0.06f
-                SpaceActorKind.UNSC_ESCORT -> 0.14f
-                SpaceActorKind.UNSC_TRANSPORT -> 0.09f
-                else -> 0.07f
-            }
-            actor.progress = min(1f, actor.progress + speed * dt)
-            val dx = WrapMath.delta(o.x, t.x, SpaceCatalog.SPACE_WIDTH)
-            val dy = WrapMath.delta(o.y, t.y, SpaceCatalog.SPACE_HEIGHT)
-            actor.angleDeg = WrapMath.angleDegUp(dx, dy)
-            actor.x = WrapMath.wrap(o.x + dx * actor.progress, SpaceCatalog.SPACE_WIDTH)
-            actor.y = WrapMath.wrap(o.y + dy * actor.progress, SpaceCatalog.SPACE_HEIGHT)
-            if (actor.progress >= 1f) {
-                finished.add(actor)
-                if (actor.faction == Faction.FLOOD) {
-                    // Damage orbital defense first; breach adds real infestation!
-                    if (t.orbitalDefenseHp > 0f) {
-                        t.orbitalDefenseHp = (t.orbitalDefenseHp - actor.damage * 2.5f).coerceAtLeast(0f)
-                        spaceBursts.add(SpaceBurstEffect(t.x, t.y, 44f, 0xFF7BE83AL, 0.5f, 0.5f))
+            when (actor.orderType) {
+                SpaceOrderType.HOLD, SpaceOrderType.IDLE -> Unit
+                SpaceOrderType.MOVE -> {
+                    if (steerSpaceActorTowards(actor, actor.targetX, actor.targetY, dt, stopDist = 8f)) {
+                        actor.orderType = SpaceOrderType.HOLD
                     }
-                    val infGain = when (actor.kind) {
-                        SpaceActorKind.FLOOD_CARRIER -> 45
-                        SpaceActorKind.FLOOD_INFECTED_SHIP -> 35
-                        else -> 25
+                }
+                SpaceOrderType.PATROL -> {
+                    val destX = if (actor.patrolForward) actor.targetX else actor.patrolAnchorX
+                    val destY = if (actor.patrolForward) actor.targetY else actor.patrolAnchorY
+                    if (steerSpaceActorTowards(actor, destX, destY, dt, stopDist = 10f)) {
+                        actor.patrolForward = !actor.patrolForward
                     }
-                    t.infestationPercent = (t.infestationPercent + infGain).coerceAtMost(100)
-                    t.floodBodies += 3
-                    if (t.floodNests == 0) t.floodNests = 1
-                    t.owner = if (t.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
-                    t.hasAlert = true
-                    t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Flood Planet! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest"
-                    addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
-                    if (t.id == activeLocationId) {
-                        val n = entities.firstOrNull { it.isFloodNest }
-                        if (n != null) {
-                            spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 40f, n.y + 40f)
-                            spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 20f, n.y + 60f)
-                        }
-                    }
-                } else if (actor.kind == SpaceActorKind.CIVILIAN_CONVOY) {
-                    supply += 85f
-                    credits += 35f
-                    addSpaceAlert(t.id, "Civilian Convoy arrived at ${t.name} (+85 Sup / +35 Cr [PH])", isFlood = false)
-                } else if (actor.kind == SpaceActorKind.UNSC_TRANSPORT) {
-                    t.hasPlayerBase = true
-                    if (t.owner == LocationOwner.PASSIVE) t.owner = LocationOwner.UNSC
-                    t.orbitalDefenseHp = (t.orbitalDefenseHp + 110f).coerceAtMost(t.orbitalDefenseMaxHp)
-                    supply += 65f
-                    credits += 30f
-                    if (t.id == activeLocationId) {
-                        deployTransportedAirUnit(UnitSpriteId.HORNET, hqPos.first + 70f, hqPos.second - 110f)
-                    }
-                    addSpaceAlert(t.id, "Transport delivered reinforcements + air escort to ${t.name}!", isFlood = false)
-                } else if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_ESCORT) {
-                    // Real orbital bombardment resolution (assault support!)
-                    spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
-                    if (t.id == activeLocationId) {
-                        entities.filter { it.isFloodBody || it.isFloodNest }.take(2).forEach { targetEnt ->
-                            targetEnt.hp -= actor.strikePower * 45f
-                            targetEnt.hitFlashTimer = 0.2f
-                            bursts.add(BurstEffect(targetEnt.x, targetEnt.y, targetEnt.radius + 26f, 0xFFFFE082L, 0.5f, 0.5f))
-                            if (targetEnt.hp <= 0f) targetEnt.alive = false
-                        }
-                        logEvent("ORBITAL", "Fleet assault support struck surface Flood on ${t.name}!", isAlert = true)
-                        addSpaceAlert(t.id, "Orbital strike hit ${t.name} surface Flood!", isFlood = false)
+                }
+                SpaceOrderType.ESCORT -> {
+                    val ally = spaceActors.firstOrNull { it.id == actor.escortTargetId && it.alive }
+                    if (ally == null) {
+                        actor.escortTargetId = null
+                        actor.orderType = SpaceOrderType.HOLD
                     } else {
-                        t.floodBodies = (t.floodBodies - actor.strikePower).coerceAtLeast(0)
-                        if (t.floodBodies == 0 && t.floodNests > 0) {
-                            t.floodNests = (t.floodNests - 1).coerceAtLeast(0)
+                        val ox = WrapMath.wrap(ally.x + cos(simTimeSec * 0.7f + actor.id).toFloat() * 56f, SpaceCatalog.SPACE_WIDTH)
+                        val oy = WrapMath.wrap(ally.y + sin(simTimeSec * 0.7f + actor.id).toFloat() * 56f, SpaceCatalog.SPACE_HEIGHT)
+                        steerSpaceActorTowards(actor, ox, oy, dt, stopDist = 12f)
+                    }
+                }
+                SpaceOrderType.ATTACK -> {
+                    val enemy = actor.targetActorId?.let { tid -> spaceActors.firstOrNull { it.id == tid && it.alive && it.faction != actor.faction } }
+                    if (enemy != null) {
+                        actor.targetX = enemy.x
+                        actor.targetY = enemy.y
+                        val dist = WrapMath.distance(actor.x, actor.y, enemy.x, enemy.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+                        if (dist > actor.attackRange * 0.85f) {
+                            steerSpaceActorTowards(actor, enemy.x, enemy.y, dt, stopDist = actor.attackRange * 0.8f)
                         }
-                        if (t.floodBodies == 0 && t.floodNests == 0) {
-                            t.infestationPercent = 0
-                            t.owner = LocationOwner.UNSC
-                            t.hasAlert = false
-                            t.alertText = null
-                            addSpaceAlert(t.id, "${t.name} PURGED by UNSC fleet strike!", isFlood = false)
+                    } else {
+                        val loc = actor.targetLocationId?.let { lid -> strategicLocations.firstOrNull { it.id == lid } }
+                        if (loc != null) {
+                            actor.targetX = loc.x
+                            actor.targetY = loc.y
+                            if (steerSpaceActorTowards(actor, loc.x, loc.y, dt, stopDist = 28f)) {
+                                resolveSpaceArrival(actor, loc, finished)
+                            }
                         } else {
-                            t.infestationPercent = (t.infestationPercent - 25).coerceAtLeast(10)
-                            addSpaceAlert(t.id, "Orbital strike on ${t.name}: ${t.floodBodies} bodies / ${t.floodNests} nest left", isFlood = false)
+                            actor.targetActorId = null
+                            actor.orderType = SpaceOrderType.HOLD
+                        }
+                    }
+                }
+                SpaceOrderType.DOCK -> {
+                    val loc = (actor.targetLocationId ?: actor.targetId).let { lid -> strategicLocations.firstOrNull { it.id == lid } }
+                    if (loc == null) {
+                        actor.orderType = SpaceOrderType.HOLD
+                    } else {
+                        actor.targetX = loc.x
+                        actor.targetY = loc.y
+                        if (steerSpaceActorTowards(actor, loc.x, loc.y, dt, stopDist = 24f)) {
+                            resolveSpaceArrival(actor, loc, finished)
                         }
                     }
                 }
@@ -971,28 +1347,129 @@ class GameSimulation(
         spaceActors.removeAll(finished)
     }
 
+    private fun steerSpaceActorTowards(actor: SpaceActor, tx: Float, ty: Float, dt: Float, stopDist: Float): Boolean {
+        val dx = WrapMath.delta(actor.x, tx, SpaceCatalog.SPACE_WIDTH)
+        val dy = WrapMath.delta(actor.y, ty, SpaceCatalog.SPACE_HEIGHT)
+        val dist = hypot(dx, dy)
+        if (dist <= stopDist) return true
+        actor.angleDeg = WrapMath.moveAngleTowards(actor.angleDeg, WrapMath.angleDegUp(dx, dy), 260f * dt)
+        val step = min(dist, actor.speed * dt)
+        actor.x = WrapMath.wrap(actor.x + (dx / dist) * step, SpaceCatalog.SPACE_WIDTH)
+        actor.y = WrapMath.wrap(actor.y + (dy / dist) * step, SpaceCatalog.SPACE_HEIGHT)
+        return false
+    }
+
+    private fun resolveSpaceArrival(actor: SpaceActor, t: StrategicLocation, finished: MutableList<SpaceActor>) {
+        if (actor.isPersistentShip) {
+            if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_ESCORT && (t.floodBodies > 0 || t.floodNests > 0)) {
+                spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
+                t.floodBodies = (t.floodBodies - 1).coerceAtLeast(0)
+                t.infestationPercent = (t.infestationPercent - 12).coerceAtLeast(0)
+                addSpaceAlert(t.id, "${actor.label} bombarded ${t.name} orbit!", isFlood = false)
+            } else if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_TRANSPORT && t.owner == LocationOwner.PASSIVE) {
+                t.owner = LocationOwner.UNSC
+                t.hasPlayerBase = true
+                t.orbitalDefenseHp = (t.orbitalDefenseHp + 110f).coerceAtMost(t.orbitalDefenseMaxHp)
+                addSpaceAlert(t.id, "${actor.label} docked & claimed ${t.name}!", isFlood = false)
+            }
+            actor.orderType = SpaceOrderType.HOLD
+            actor.targetLocationId = null
+            return
+        }
+
+        finished.add(actor)
+        if (actor.faction == Faction.FLOOD) {
+            if (t.orbitalDefenseHp > 0f) {
+                t.orbitalDefenseHp = (t.orbitalDefenseHp - actor.damage * 2.5f).coerceAtLeast(0f)
+                spaceBursts.add(SpaceBurstEffect(t.x, t.y, 44f, 0xFF7BE83AL, 0.5f, 0.5f))
+            }
+            val infGain = when (actor.kind) {
+                SpaceActorKind.FLOOD_CARRIER -> 45
+                SpaceActorKind.FLOOD_INFECTED_SHIP -> 35
+                else -> 25
+            }
+            t.infestationPercent = (t.infestationPercent + infGain).coerceAtMost(100)
+            t.floodBodies += 3
+            if (t.floodNests == 0) t.floodNests = 1
+            t.owner = if (t.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
+            t.hasAlert = true
+            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Flood Planet! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest"
+            addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
+            if (t.id == activeLocationId) {
+                val n = entities.firstOrNull { it.isFloodNest }
+                if (n != null) {
+                    spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 40f, n.y + 40f)
+                    spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 20f, n.y + 60f)
+                }
+            }
+        } else if (actor.kind == SpaceActorKind.CIVILIAN_CONVOY) {
+            supply += 85f
+            credits += 35f
+            addSpaceAlert(t.id, "Civilian Convoy arrived at ${t.name} (+85 Sup / +35 Cr [PH])", isFlood = false)
+        } else if (actor.kind == SpaceActorKind.UNSC_TRANSPORT) {
+            t.hasPlayerBase = true
+            if (t.owner == LocationOwner.PASSIVE) t.owner = LocationOwner.UNSC
+            t.orbitalDefenseHp = (t.orbitalDefenseHp + 110f).coerceAtMost(t.orbitalDefenseMaxHp)
+            supply += 65f
+            credits += 30f
+            if (t.id == activeLocationId) {
+                deployTransportedAirUnit(UnitSpriteId.HORNET, hqPos.first + 70f, hqPos.second - 110f)
+            }
+            addSpaceAlert(t.id, "Transport delivered reinforcements + air escort to ${t.name}!", isFlood = false)
+        } else if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_ESCORT) {
+            spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
+            if (t.id == activeLocationId) {
+                entities.filter { it.isFloodBody || it.isFloodNest }.take(2).forEach { targetEnt ->
+                    targetEnt.hp -= actor.strikePower * 45f
+                    targetEnt.hitFlashTimer = 0.2f
+                    bursts.add(BurstEffect(targetEnt.x, targetEnt.y, targetEnt.radius + 26f, 0xFFFFE082L, 0.5f, 0.5f))
+                    if (targetEnt.hp <= 0f) targetEnt.alive = false
+                }
+                logEvent("ORBITAL", "Fleet assault support struck surface Flood on ${t.name}!", isAlert = true)
+                addSpaceAlert(t.id, "Orbital strike hit ${t.name} surface Flood!", isFlood = false)
+            } else {
+                t.floodBodies = (t.floodBodies - actor.strikePower).coerceAtLeast(0)
+                if (t.floodBodies == 0 && t.floodNests > 0) {
+                    t.floodNests = (t.floodNests - 1).coerceAtLeast(0)
+                }
+                if (t.floodBodies == 0 && t.floodNests == 0) {
+                    t.infestationPercent = 0
+                    t.owner = LocationOwner.UNSC
+                    t.hasAlert = false
+                    t.alertText = null
+                    addSpaceAlert(t.id, "${t.name} PURGED by UNSC fleet strike!", isFlood = false)
+                } else {
+                    t.infestationPercent = (t.infestationPercent - 25).coerceAtLeast(10)
+                    addSpaceAlert(t.id, "Orbital strike on ${t.name}: ${t.floodBodies} bodies / ${t.floodNests} nest left", isFlood = false)
+                }
+            }
+        }
+    }
+
     // ---------- Selection & Orders (Generous Touch Targets) ----------
 
     fun selectAt(worldX: Float, worldY: Float, extraTapTolerance: Float = 24f): SimEntity? {
+        val wx = ArenaMath.clampAxis(worldX, worldWidth, 0f)
+        val wy = ArenaMath.clampAxis(worldY, worldHeight, 0f)
         val hit = entities
             .filter { it.canPlayerSelect }
-            .minByOrNull { WrapMath.distance(worldX, worldY, it.x, it.y, worldWidth, worldHeight) }
-            ?.takeIf { WrapMath.distance(worldX, worldY, it.x, it.y, worldWidth, worldHeight) <= it.radius + extraTapTolerance }
+            .minByOrNull { ArenaMath.distance(wx, wy, it.x, it.y) }
+            ?.takeIf { ArenaMath.distance(wx, wy, it.x, it.y) <= it.radius + extraTapTolerance }
         entities.forEach { it.selected = false }
         if (hit != null) hit.selected = true
         return hit
     }
 
     fun selectBox(wx1: Float, wy1: Float, wx2: Float, wy2: Float): Int {
-        val cx = WrapMath.wrap((wx1 + wx2) * 0.5f, worldWidth)
-        val cy = WrapMath.wrap((wy1 + wy2) * 0.5f, worldHeight)
-        val hw = abs(WrapMath.delta(wx1, wx2, worldWidth)) * 0.5f + 16f
-        val hh = abs(WrapMath.delta(wy1, wy2, worldHeight)) * 0.5f + 16f
+        val minX = ArenaMath.clampAxis(min(wx1, wx2), worldWidth, 0f) - 16f
+        val maxX = ArenaMath.clampAxis(maxOf(wx1, wx2), worldWidth, 0f) + 16f
+        val minY = ArenaMath.clampAxis(min(wy1, wy2), worldHeight, 0f) - 16f
+        val maxY = ArenaMath.clampAxis(maxOf(wy1, wy2), worldHeight, 0f) + 16f
         var count = 0
         entities.forEach { e ->
             val inside = e.isMovablePlayerUnit &&
-                abs(WrapMath.delta(cx, e.x, worldWidth)) <= hw &&
-                abs(WrapMath.delta(cy, e.y, worldHeight)) <= hh
+                e.x in minX..maxX &&
+                e.y in minY..maxY
             e.selected = inside
             if (inside) count++
         }
@@ -1019,10 +1496,12 @@ class GameSimulation(
         val selectedUnits = entities.filter { it.selected && it.isMovablePlayerUnit }
         if (selectedUnits.isEmpty()) return null
 
+        val clampedX = ArenaMath.clampAxis(worldX, worldWidth, 16f)
+        val clampedY = ArenaMath.clampAxis(worldY, worldHeight, 16f)
         val tappedEntity = entities
             .filter { it.alive }
-            .minByOrNull { WrapMath.distance(worldX, worldY, it.x, it.y, worldWidth, worldHeight) }
-            ?.takeIf { WrapMath.distance(worldX, worldY, it.x, it.y, worldWidth, worldHeight) <= it.radius + extraTapTolerance }
+            .minByOrNull { ArenaMath.distance(clampedX, clampedY, it.x, it.y) }
+            ?.takeIf { ArenaMath.distance(clampedX, clampedY, it.x, it.y) <= it.radius + extraTapTolerance }
 
         var feedbackLabel = "ORDER: MOVE"
         var markerColor = 0xFFB4CC82L
@@ -1057,15 +1536,16 @@ class GameSimulation(
                     val row = (idx / 4)
                     val ox = if (selectedUnits.size > 1) col * 30f else 0f
                     val oy = if (selectedUnits.size > 1) row * 30f else 0f
+                    val margin = unit.radius + 8f
                     unit.orderType = OrderType.MOVE
                     unit.targetEntityId = null
                     unit.assignedBuildingId = null
-                    unit.targetX = WrapMath.wrap(worldX + ox, worldWidth)
-                    unit.targetY = WrapMath.wrap(worldY + oy, worldHeight)
+                    unit.targetX = ArenaMath.clampAxis(clampedX + ox, worldWidth, margin)
+                    unit.targetY = ArenaMath.clampAxis(clampedY + oy, worldHeight, margin)
                 }
             }
         }
-        bursts.add(BurstEffect(WrapMath.wrap(worldX, worldWidth), WrapMath.wrap(worldY, worldHeight), 26f, markerColor, 0.42f, 0.42f))
+        bursts.add(BurstEffect(clampedX, clampedY, 26f, markerColor, 0.42f, 0.42f))
         return feedbackLabel
     }
 
@@ -1076,7 +1556,7 @@ class GameSimulation(
         val passive = entities
             .filter { it.alive && it.faction == Faction.PASSIVE &&
                 (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE) }
-            .minByOrNull { WrapMath.distance(first.x, first.y, it.x, it.y, worldWidth, worldHeight) }
+            .minByOrNull { ArenaMath.distance(first.x, first.y, it.x, it.y) }
             ?: return false
         selected.forEach {
             it.orderType = OrderType.CLAIM
@@ -1110,8 +1590,95 @@ class GameSimulation(
         entities.filter { it.selected && it.isMovablePlayerUnit }.forEach {
             it.orderType = OrderType.HOLD
             it.targetEntityId = null
+            it.escortTargetId = null
             it.assignedBuildingId = null
         }
+    }
+
+    fun orderSelectedPatrol(wx: Float, wy: Float): Boolean {
+        val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
+        if (selected.isEmpty()) return false
+        val cx = ArenaMath.clampAxis(wx, worldWidth, 24f)
+        val cy = ArenaMath.clampAxis(wy, worldHeight, 24f)
+        selected.forEachIndexed { idx, u ->
+            val off = if (selected.size > 1) (idx - selected.size * 0.5f) * 26f else 0f
+            u.orderType = OrderType.PATROL
+            u.patrolAnchorX = u.x
+            u.patrolAnchorY = u.y
+            u.patrolForward = true
+            u.targetEntityId = null
+            u.escortTargetId = null
+            u.assignedBuildingId = null
+            u.targetX = ArenaMath.clampAxis(cx + off, worldWidth, u.radius + 8f)
+            u.targetY = ArenaMath.clampAxis(cy, worldHeight, u.radius + 8f)
+        }
+        bursts.add(BurstEffect(cx, cy, 26f, 0xFF7BE8F8L, 0.42f, 0.42f))
+        logEvent("ORDER", "Patrol route set for ${selected.size} unit(s)")
+        return true
+    }
+
+    fun orderSelectedEscort(targetId: Int? = null): Boolean {
+        val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
+        if (selected.isEmpty()) return false
+        val selectedIds = selected.map { it.id }.toSet()
+        val ally = if (targetId != null) {
+            entities.firstOrNull { it.id == targetId && it.alive && it.faction == Faction.UNSC }
+        } else {
+            val first = selected.first()
+            entities
+                .filter { it.alive && it.faction == Faction.UNSC && it.id !in selectedIds && it.isMovablePlayerUnit }
+                .minByOrNull { ArenaMath.distance(first.x, first.y, it.x, it.y) }
+        } ?: return false
+        selected.forEach { u ->
+            if (u.id != ally.id) {
+                u.orderType = OrderType.ESCORT
+                u.escortTargetId = ally.id
+                u.targetEntityId = null
+                u.assignedBuildingId = null
+            }
+        }
+        logEvent("ORDER", "Escorting ${ally.displayName}")
+        return true
+    }
+
+    fun assignControlGroup(group: Int): Int {
+        if (group !in 1..2) return 0
+        val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
+        if (selected.isEmpty()) return 0
+        entities.filter { it.controlGroup == group }.forEach { it.controlGroup = null }
+        selected.forEach { it.controlGroup = group }
+        return selected.size
+    }
+
+    fun selectControlGroup(group: Int): Int {
+        var count = 0
+        entities.forEach { e ->
+            val match = e.isMovablePlayerUnit && e.controlGroup == group
+            e.selected = match
+            if (match) count++
+        }
+        return count
+    }
+
+    fun orderOrbitalSupportAt(wx: Float, wy: Float): Boolean {
+        if (playerSpaceVehicles <= 0 || orbitalSupportCooldownSec > 0f) return false
+        val tx = ArenaMath.clampAxis(wx, worldWidth, 24f)
+        val ty = ArenaMath.clampAxis(wy, worldHeight, 24f)
+        orbitalSupportCooldownSec = 12f
+        val blastRadius = 150f
+        var hits = 0
+        entities.filter { it.alive && it.faction == Faction.FLOOD }.forEach { f ->
+            if (ArenaMath.distance(tx, ty, f.x, f.y) <= blastRadius + f.radius) {
+                f.hp -= 120f
+                f.hitFlashTimer = 0.25f
+                hits++
+                if (f.hp <= 0f) f.alive = false
+            }
+        }
+        bursts.add(BurstEffect(tx, ty, blastRadius, 0xFF7BE8F8L, 0.72f, 0.72f))
+        bursts.add(BurstEffect(tx, ty, blastRadius * 0.55f, 0xFFFFE082L, 0.55f, 0.55f))
+        logEvent("ORBITAL", "Orbital fleet salvo struck (${tx.toInt()},${ty.toInt()}) — $hits hit(s)!", isAlert = true)
+        return true
     }
 
     // ---------- Tick Step ----------
@@ -1121,6 +1688,7 @@ class GameSimulation(
         val dt = rawDt.coerceIn(0f, 0.05f)
         if (dt <= 0f) return
         simTimeSec += dt
+        if (orbitalSupportCooldownSec > 0f) orbitalSupportCooldownSec = max(0f, orbitalSupportCooldownSec - dt)
 
         tracers.forEach { it.ttl -= dt }
         tracers.removeAll { it.ttl <= 0f }
@@ -1141,7 +1709,7 @@ class GameSimulation(
             when (e.faction) {
                 Faction.UNSC -> tickUnscEntity(e, dt, staffCounts[e.id] ?: 0, powerEff)
                 Faction.FLOOD -> tickFloodEntity(e, dt)
-                Faction.PASSIVE -> Unit // Passive never drifts or spawns on idle timer
+                Faction.PASSIVE -> tickPassiveEntity(e, dt)
             }
         }
 
@@ -1163,7 +1731,7 @@ class GameSimulation(
                 val enemy = findTargetEntity(e.targetEntityId)?.takeIf { it.faction == Faction.FLOOD }
                     ?: findNearestFlood(e, range)
                 if (e.orderType == OrderType.ATTACK && enemy != null) {
-                    val dist = WrapMath.distance(e.x, e.y, enemy.x, enemy.y, worldWidth, worldHeight)
+                    val dist = ArenaMath.distance(e.x, e.y, enemy.x, enemy.y)
                     if (dist <= range) {
                         faceEntity(e, enemy, dt)
                         tryFireAt(e, enemy, dmg, fireInt, tracerColorFor(e.spriteId))
@@ -1174,19 +1742,36 @@ class GameSimulation(
                     when (e.orderType) {
                         OrderType.MOVE -> if (moveTowards(e, e.targetX, e.targetY, speed, dt)) e.orderType = OrderType.IDLE
                         OrderType.CLAIM -> tickClaimOrder(e, speed, dt)
+                        OrderType.PATROL -> {
+                            val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+                            val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+                            if (moveTowards(e, px, py, speed * 0.58f, dt)) e.patrolForward = !e.patrolForward
+                        }
+                        OrderType.ESCORT -> {
+                            val ally = findTargetEntity(e.escortTargetId)
+                            if (ally == null || !ally.alive) {
+                                e.escortTargetId = null
+                                e.orderType = OrderType.IDLE
+                            } else {
+                                val dist = ArenaMath.distance(e.x, e.y, ally.x, ally.y)
+                                if (dist > ally.radius + 46f) {
+                                    moveTowards(e, ally.x, ally.y, speed, dt)
+                                }
+                            }
+                        }
                         OrderType.IDLE -> if (e.isAirUnit()) {
                             // Rusted-Warfare style smooth hover-orbit / airpad dock drift when idle
                             val dock = entities.firstOrNull { it.alive && it.buildingType == BuildingType.AIRPAD }
                             val ax = dock?.x ?: e.targetX
                             val ay = dock?.y ?: e.targetY
                             val orbitAng = simTimeSec * 0.9f + e.id * 1.4f
-                            val ox = ax + cos(orbitAng) * 44f
-                            val oy = ay + sin(orbitAng) * 44f
+                            val ox = ArenaMath.clampAxis(ax + cos(orbitAng) * 44f, worldWidth, e.radius + 8f)
+                            val oy = ArenaMath.clampAxis(ay + sin(orbitAng) * 44f, worldHeight, e.radius + 8f)
                             moveTowards(e, ox, oy, speed * 0.48f, dt)
                         }
                         else -> Unit
                     }
-                    if (enemy != null && WrapMath.distance(e.x, e.y, enemy.x, enemy.y, worldWidth, worldHeight) <= range) {
+                    if (enemy != null && ArenaMath.distance(e.x, e.y, enemy.x, enemy.y) <= range) {
                         faceEntity(e, enemy, dt)
                         tryFireAt(e, enemy, dmg, fireInt, tracerColorFor(e.spriteId))
                     }
@@ -1196,17 +1781,38 @@ class GameSimulation(
                 when (e.orderType) {
                     OrderType.MOVE -> if (moveTowards(e, e.targetX, e.targetY, PlaceholderTuning.SPEED_CIVILIAN, dt)) e.orderType = OrderType.IDLE
                     OrderType.CLAIM -> tickClaimOrder(e, PlaceholderTuning.SPEED_CIVILIAN, dt)
+                    OrderType.PATROL -> {
+                        val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+                        val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+                        if (moveTowards(e, px, py, PlaceholderTuning.SPEED_CIVILIAN * 0.55f, dt)) e.patrolForward = !e.patrolForward
+                    }
+                    OrderType.ESCORT -> {
+                        val ally = findTargetEntity(e.escortTargetId)
+                        if (ally == null || !ally.alive) {
+                            e.escortTargetId = null
+                            e.orderType = OrderType.IDLE
+                        } else if (ArenaMath.distance(e.x, e.y, ally.x, ally.y) > ally.radius + 42f) {
+                            moveTowards(e, ally.x, ally.y, PlaceholderTuning.SPEED_CIVILIAN, dt)
+                        }
+                    }
                     OrderType.STAFF -> {
                         val bldg = findTargetEntity(e.assignedBuildingId)
                         if (bldg == null || !bldg.isAnyPlayerBuilding) {
                             e.assignedBuildingId = null
                             e.orderType = OrderType.IDLE
                         } else {
-                            val dist = WrapMath.distance(e.x, e.y, bldg.x, bldg.y, worldWidth, worldHeight)
-                            if (dist > bldg.radius + 26f) {
+                            val dist = ArenaMath.distance(e.x, e.y, bldg.x, bldg.y)
+                            if (dist > bldg.radius + 36f) {
                                 moveTowards(e, bldg.x, bldg.y, PlaceholderTuning.SPEED_CIVILIAN, dt)
-                            } else if (bldg.kind == EntityKind.PASSIVE_BUILDING) {
-                                supply += PlaceholderTuning.CLAIMED_PASSIVE_SUPPLY_PER_STAFF * dt
+                            } else {
+                                if (bldg.kind == EntityKind.PASSIVE_BUILDING) {
+                                    supply += PlaceholderTuning.CLAIMED_PASSIVE_SUPPLY_PER_STAFF * dt
+                                }
+                                // Autonomous gentle work loop around assigned building so base feels alive
+                                val workAng = simTimeSec * 0.55f + e.id * 1.35f
+                                val wx = ArenaMath.clampAxis(bldg.x + cos(workAng) * (bldg.radius + 18f), worldWidth, e.radius + 8f)
+                                val wy = ArenaMath.clampAxis(bldg.y + sin(workAng) * (bldg.radius + 18f), worldHeight, e.radius + 8f)
+                                moveTowards(e, wx, wy, PlaceholderTuning.SPEED_CIVILIAN * 0.34f, dt)
                             }
                         }
                     }
@@ -1221,13 +1827,38 @@ class GameSimulation(
                 }
             }
             EntityKind.PASSIVE_VEHICLE -> {
-                if (e.orderType == OrderType.MOVE) {
-                    if (moveTowards(e, e.targetX, e.targetY, PlaceholderTuning.SPEED_VEHICLE, dt)) e.orderType = OrderType.IDLE
-                } else if (e.orderType == OrderType.CLAIM) {
-                    tickClaimOrder(e, PlaceholderTuning.SPEED_VEHICLE, dt)
+                when (e.orderType) {
+                    OrderType.MOVE -> if (moveTowards(e, e.targetX, e.targetY, PlaceholderTuning.SPEED_VEHICLE, dt)) e.orderType = OrderType.IDLE
+                    OrderType.CLAIM -> tickClaimOrder(e, PlaceholderTuning.SPEED_VEHICLE, dt)
+                    OrderType.PATROL -> {
+                        val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+                        val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+                        if (moveTowards(e, px, py, PlaceholderTuning.SPEED_VEHICLE * 0.65f, dt)) e.patrolForward = !e.patrolForward
+                    }
+                    OrderType.ESCORT -> {
+                        val ally = findTargetEntity(e.escortTargetId)
+                        if (ally == null || !ally.alive) {
+                            e.escortTargetId = null
+                            e.orderType = OrderType.IDLE
+                        } else if (ArenaMath.distance(e.x, e.y, ally.x, ally.y) > ally.radius + 54f) {
+                            moveTowards(e, ally.x, ally.y, PlaceholderTuning.SPEED_VEHICLE, dt)
+                        }
+                    }
+                    else -> Unit
                 }
             }
             else -> Unit
+        }
+    }
+
+    private fun tickPassiveEntity(e: SimEntity, dt: Float) {
+        // Gentle local civilian patrol around colony buildings — stays passive, zero Flood triggers
+        if (e.kind == EntityKind.CIVILIAN && e.orderType == OrderType.PATROL) {
+            val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+            val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+            if (moveTowards(e, px, py, PlaceholderTuning.SPEED_CIVILIAN * 0.35f, dt)) {
+                e.patrolForward = !e.patrolForward
+            }
         }
     }
 
@@ -1263,13 +1894,44 @@ class GameSimulation(
             val updatedProgress = head.progressSec + dt * powerEff * staffBoost
             if (updatedProgress >= head.spec.buildTimeSec) {
                 e.productionQueue = e.productionQueue.drop(1)
-                val sx = WrapMath.wrap(e.x + (rng.nextFloat() - 0.5f) * 26f, worldWidth)
-                val sy = WrapMath.wrap(e.y - e.radius - 26f, worldHeight)
+                val sx = ArenaMath.clampAxis(e.x + (rng.nextFloat() - 0.5f) * 26f, worldWidth, 24f)
+                val sy = ArenaMath.clampAxis(e.y - e.radius - 26f, worldHeight, 24f)
                 if (head.spec.isSpace) {
-                    // Deploy newly commissioned canonical UNSC Space ship directly into orbital fleet!
+                    // Deploy newly commissioned canonical UNSC Space ship directly into orbital fleet at rally point!
                     fleetSpriteIds.add(head.spec.spriteId)
                     playerSpaceVehicles = fleetSpriteIds.size
-                    addSpaceAlert(activeLocationId, "${head.spec.label} deployed to orbit! Space control unlocked.", isFlood = false)
+                    val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
+                    val isTransport = head.spec.spriteId == UnitSpriteId.PHOENIX
+                    val sxOrbit = activeLoc?.let { WrapMath.wrap(it.x + 65f, SpaceCatalog.SPACE_WIDTH) } ?: 660f
+                    val syOrbit = activeLoc?.let { WrapMath.wrap(it.y - 55f, SpaceCatalog.SPACE_HEIGHT) } ?: 760f
+                    val rallyX = activeLoc?.rallyX ?: sxOrbit
+                    val rallyY = activeLoc?.rallyY ?: syOrbit
+                    spaceActors.add(
+                        SpaceActor(
+                            id = nextSpaceActorId++,
+                            kind = if (isTransport) SpaceActorKind.UNSC_TRANSPORT else SpaceActorKind.UNSC_ESCORT,
+                            faction = Faction.UNSC,
+                            label = head.spec.label,
+                            x = sxOrbit,
+                            y = syOrbit,
+                            originId = activeLocationId,
+                            targetId = activeLocationId,
+                            spriteId = head.spec.spriteId,
+                            strikePower = ((head.spec.damage) / 18f).toInt().coerceAtLeast(3),
+                            hp = head.spec.maxHp * 0.45f,
+                            maxHp = head.spec.maxHp * 0.45f,
+                            damage = head.spec.damage * 0.55f,
+                            attackRange = 195f,
+                            fireInterval = 0.72f,
+                            orderType = SpaceOrderType.MOVE,
+                            targetX = rallyX,
+                            targetY = rallyY,
+                            speed = if (isTransport) 82f else 112f,
+                            radius = 28f,
+                            isPersistentShip = true,
+                        ),
+                    )
+                    addSpaceAlert(activeLocationId, "${head.spec.label} deployed to orbit! Fleet size: $playerSpaceVehicles", isFlood = false)
                     logEvent("ORBIT", "${head.spec.label} launched! Fleet size: $playerSpaceVehicles", isAlert = true)
                 } else if (head.spec.isCivilian) {
                     val civ = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, sx, sy)
@@ -1298,7 +1960,7 @@ class GameSimulation(
             e.orderType = OrderType.IDLE
             return
         }
-        val dist = WrapMath.distance(e.x, e.y, target.x, target.y, worldWidth, worldHeight)
+        val dist = ArenaMath.distance(e.x, e.y, target.x, target.y)
         if (dist <= PlaceholderTuning.CLAIM_RADIUS + target.radius * 0.5f) {
             faceEntity(e, target, dt)
             advanceClaim(target, dt)
@@ -1334,16 +1996,24 @@ class GameSimulation(
         // Wall blocking: if an enemy UNSC Wall is in front of a moving Flood unit, engage it first
         val nearWall = entities
             .filter { it.alive && it.buildingType == BuildingType.WALL }
-            .minByOrNull { WrapMath.distance(e.x, e.y, it.x, it.y, worldWidth, worldHeight) }
-            ?.takeIf { WrapMath.distance(e.x, e.y, it.x, it.y, worldWidth, worldHeight) <= it.radius + e.radius + 14f }
+            .minByOrNull { ArenaMath.distance(e.x, e.y, it.x, it.y) }
+            ?.takeIf { ArenaMath.distance(e.x, e.y, it.x, it.y) <= it.radius + e.radius + 14f }
 
         val target = nearWall
             ?: findTargetEntity(e.targetEntityId)?.takeIf { it.faction != Faction.FLOOD }
             ?: findNearestTargetForFlood(e, PlaceholderTuning.FLOOD_AGGRO_RANGE)
-        if (target == null) return // Stay idle — NO timer-driven wandering/spread!
+        if (target == null) {
+            // Local Nest-perimeter patrol ONLY (no idle spread, no Mass gain, no timer waves!)
+            if (e.orderType == OrderType.PATROL) {
+                val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+                val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+                if (moveTowards(e, px, py, speed * 0.34f, dt)) e.patrolForward = !e.patrolForward
+            }
+            return
+        }
 
         e.targetEntityId = target.id
-        val dist = WrapMath.distance(e.x, e.y, target.x, target.y, worldWidth, worldHeight)
+        val dist = ArenaMath.distance(e.x, e.y, target.x, target.y)
 
         // Pure Form shape-shifting based on real combat situation (distance / HP)
         if (e.kind == EntityKind.FLOOD_PURE_FORM && e.shapeShiftCooldown <= 0f) {
@@ -1507,17 +2177,24 @@ class GameSimulation(
         else -> 0xFFFFE082L
     }
 
-    private fun moveTowards(e: SimEntity, tx: Float, ty: Float, speed: Float, dt: Float): Boolean {
-        val dx = WrapMath.delta(e.x, tx, worldWidth)
-        val dy = WrapMath.delta(e.y, ty, worldHeight)
+    private fun moveTowards(e: SimEntity, rawTx: Float, rawTy: Float, speed: Float, dt: Float): Boolean {
+        val margin = e.radius + 8f
+        val tx = ArenaMath.clampAxis(rawTx, worldWidth, margin)
+        val ty = ArenaMath.clampAxis(rawTy, worldHeight, margin)
+        val dx = ArenaMath.delta(e.x, tx)
+        val dy = ArenaMath.delta(e.y, ty)
         val dist = hypot(dx, dy)
         if (e.isAirUnit()) {
-            // Rusted-Warfare style smooth banked air momentum & deceleration
+            // Rusted-Warfare style smooth banked air momentum & deceleration clamped inside BOX ARENA
             if (dist <= 10f) {
                 e.velocityX *= (1f - 3.5f * dt).coerceIn(0f, 1f)
                 e.velocityY *= (1f - 3.5f * dt).coerceIn(0f, 1f)
-                e.x = WrapMath.wrap(e.x + e.velocityX * dt, worldWidth)
-                e.y = WrapMath.wrap(e.y + e.velocityY * dt, worldHeight)
+                val nx = e.x + e.velocityX * dt
+                val ny = e.y + e.velocityY * dt
+                e.x = ArenaMath.clampAxis(nx, worldWidth, margin)
+                e.y = ArenaMath.clampAxis(ny, worldHeight, margin)
+                if (e.x != nx) e.velocityX = 0f
+                if (e.y != ny) e.velocityY = 0f
                 return true
             }
             val desiredVx = (dx / dist) * speed
@@ -1525,23 +2202,29 @@ class GameSimulation(
             val accel = (4.2f * dt).coerceIn(0f, 1f)
             e.velocityX += (desiredVx - e.velocityX) * accel
             e.velocityY += (desiredVy - e.velocityY) * accel
-            e.angleDeg = WrapMath.moveAngleTowards(e.angleDeg, WrapMath.angleDegUp(e.velocityX, e.velocityY), 240f * dt)
-            e.x = WrapMath.wrap(e.x + e.velocityX * dt, worldWidth)
-            e.y = WrapMath.wrap(e.y + e.velocityY * dt, worldHeight)
+            e.angleDeg = ArenaMath.moveAngleTowards(e.angleDeg, ArenaMath.angleDegUp(e.velocityX, e.velocityY), 240f * dt)
+            val nx = e.x + e.velocityX * dt
+            val ny = e.y + e.velocityY * dt
+            e.x = ArenaMath.clampAxis(nx, worldWidth, margin)
+            e.y = ArenaMath.clampAxis(ny, worldHeight, margin)
+            if (e.x != nx) e.velocityX = 0f
+            if (e.y != ny) e.velocityY = 0f
             return false
         }
         if (dist <= 6f) return true
-        e.angleDeg = WrapMath.moveAngleTowards(e.angleDeg, WrapMath.angleDegUp(dx, dy), 360f * dt)
+        e.angleDeg = ArenaMath.moveAngleTowards(e.angleDeg, ArenaMath.angleDegUp(dx, dy), 360f * dt)
         val step = min(dist, speed * dt)
-        e.x = WrapMath.wrap(e.x + dx / dist * step, worldWidth)
-        e.y = WrapMath.wrap(e.y + dy / dist * step, worldHeight)
+        val nx = e.x + dx / dist * step
+        val ny = e.y + dy / dist * step
+        e.x = ArenaMath.clampAxis(nx, worldWidth, margin)
+        e.y = ArenaMath.clampAxis(ny, worldHeight, margin)
         return false
     }
 
     private fun faceEntity(e: SimEntity, target: SimEntity, dt: Float) {
-        val dx = WrapMath.delta(e.x, target.x, worldWidth)
-        val dy = WrapMath.delta(e.y, target.y, worldHeight)
-        e.angleDeg = WrapMath.moveAngleTowards(e.angleDeg, WrapMath.angleDegUp(dx, dy), 420f * dt)
+        val dx = ArenaMath.delta(e.x, target.x)
+        val dy = ArenaMath.delta(e.y, target.y)
+        e.angleDeg = ArenaMath.moveAngleTowards(e.angleDeg, ArenaMath.angleDegUp(dx, dy), 420f * dt)
     }
 
     private fun findTargetEntity(id: Int?): SimEntity? =
@@ -1550,7 +2233,7 @@ class GameSimulation(
     private fun findNearestFlood(from: SimEntity, maxRange: Float): SimEntity? =
         entities
             .filter { it.alive && it.faction == Faction.FLOOD }
-            .map { it to WrapMath.distance(from.x, from.y, it.x, it.y, worldWidth, worldHeight) }
+            .map { it to ArenaMath.distance(from.x, from.y, it.x, it.y) }
             .filter { it.second <= maxRange }
             .minByOrNull { it.second }
             ?.first
@@ -1558,7 +2241,7 @@ class GameSimulation(
     private fun findNearestTargetForFlood(from: SimEntity, maxRange: Float): SimEntity? =
         entities
             .filter { it.alive && it.faction != Faction.FLOOD }
-            .map { it to WrapMath.distance(from.x, from.y, it.x, it.y, worldWidth, worldHeight) }
+            .map { it to ArenaMath.distance(from.x, from.y, it.x, it.y) }
             .filter { it.second <= maxRange }
             .minByOrNull { it.second }
             ?.first
@@ -1697,6 +2380,14 @@ class GameSimulation(
         }
         val infestThird = InfestationThird.fromPercent(globalInfestPct)
 
+        val selectedSpace = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val primarySpace = selectedSpace.firstOrNull()
+        val selectedSpaceSummary = when {
+            selectedSpace.isEmpty() -> null
+            selectedSpace.size == 1 -> "${primarySpace!!.label} (${primarySpace.hp.toInt()}/${primarySpace.maxHp.toInt()}) · ${primarySpace.orderType.label}"
+            else -> "${selectedSpace.size} ships selected"
+        }
+
         val spaceSnap = SpaceSimSnapshot(
             worldWidth = SpaceCatalog.SPACE_WIDTH,
             worldHeight = SpaceCatalog.SPACE_HEIGHT,
@@ -1718,6 +2409,13 @@ class GameSimulation(
             globalInfestationPercent = globalInfestPct,
             infestationThird = infestThird,
             spaceBattleActive = spaceTracers.isNotEmpty() || (spaceActors.any { it.faction == Faction.FLOOD } && spaceActors.any { it.faction == Faction.UNSC }),
+            selectedSpaceCount = selectedSpace.size,
+            selectedSpaceSummary = selectedSpaceSummary,
+            selectedSpaceActorId = primarySpace?.id,
+            selectedSpaceSpriteId = primarySpace?.spriteId,
+            selectedSpaceHpRatio = primarySpace?.let { (it.hp / it.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f) } ?: 0f,
+            group1Count = spaceActors.count { it.alive && it.faction == Faction.UNSC && it.controlGroup == 1 },
+            group2Count = spaceActors.count { it.alive && it.faction == Faction.UNSC && it.controlGroup == 2 },
         )
 
         return SimSnapshot(
@@ -1772,6 +2470,10 @@ class GameSimulation(
             totalGlobalFloodNests = globalNests.coerceAtLeast(0),
             globalInfestationPercent = globalInfestPct,
             infestationThird = infestThird,
+            group1Count = entities.count { it.isMovablePlayerUnit && it.controlGroup == 1 },
+            group2Count = entities.count { it.isMovablePlayerUnit && it.controlGroup == 2 },
+            orbitalSupportReady = playerSpaceVehicles > 0 && orbitalSupportCooldownSec <= 0f,
+            orbitalSupportCooldownSec = orbitalSupportCooldownSec,
         )
     }
 }

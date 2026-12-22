@@ -9,13 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,11 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -61,8 +62,37 @@ import com.example.ui.theme.VoidSlate
 import kotlin.math.roundToInt
 
 /**
- * BUILD 1.0.5 Segment 6 — How to Play reference screen covering all
- * LOCKED, PROPOSED, PLACEHOLDER, and OPEN rules honestly.
+ * Pure helper for Build 1.0.8 Bug 36 tests: computes an aspect-preserving,
+ * centered, uncropped draw rect inside a thumbnail box.
+ */
+data class ThumbnailFit(
+    val offsetX: Int,
+    val offsetY: Int,
+    val width: Int,
+    val height: Int,
+)
+
+fun computeThumbnailFit(
+    spriteWidth: Int,
+    spriteHeight: Int,
+    boxWidth: Float,
+    boxHeight: Float,
+    innerPadding: Float = 0f,
+): ThumbnailFit {
+    val safeSw = spriteWidth.coerceAtLeast(1).toFloat()
+    val safeSh = spriteHeight.coerceAtLeast(1).toFloat()
+    val availW = (boxWidth - innerPadding * 2f).coerceAtLeast(1f)
+    val availH = (boxHeight - innerPadding * 2f).coerceAtLeast(1f)
+    val scale = minOf(availW / safeSw, availH / safeSh)
+    val dw = (safeSw * scale).roundToInt().coerceAtLeast(1).coerceAtMost(availW.roundToInt().coerceAtLeast(1))
+    val dh = (safeSh * scale).roundToInt().coerceAtLeast(1).coerceAtMost(availH.roundToInt().coerceAtLeast(1))
+    val ox = ((boxWidth - dw) * 0.5f).roundToInt()
+    val oy = ((boxHeight - dh) * 0.5f).roundToInt()
+    return ThumbnailFit(offsetX = ox, offsetY = oy, width = dw, height = dh)
+}
+
+/**
+ * How to Play reference screen covering all LOCKED, PROPOSED, PLACEHOLDER, and OPEN rules.
  */
 @Composable
 fun HowToPlayScreen(
@@ -72,14 +102,19 @@ fun HowToPlayScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(VoidSlate)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(VoidSlate),
     ) {
-        RefHeader(title = "HOW TO PLAY · ${PlaceholderTuning.BUILD_VERSION.uppercase()}", subtitle = "Controls, Rules & Status Tags", onBack = onBack)
+        RefHeader(
+            title = "HOW TO PLAY · ${PlaceholderTuning.BUILD_VERSION.uppercase()}",
+            subtitle = "Controls, Rules & Status Tags",
+            onBack = onBack,
+        )
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -107,10 +142,10 @@ fun HowToPlayScreen(
                 ))
             }
             item {
-                GuideCard("4-WORLD WRAPPED SPACE [LOCKED]", PassiveBlue, listOf(
-                    "Exactly 4 destinations: Frozen Planet, Desert Planet, Jungle Planet (start), and Ring (starts NOT consumed).",
+                GuideCard("PLANET BOX ARENA & WRAPPED SPACE [LOCKED]", PassiveBlue, listOf(
+                    "Planet / Ring surface maps are bounded BOX ARENAS with visible walls — units, camera, and orders stop at boundaries (NO planet wrap).",
+                    "Wrapped map applies ONLY to the 4-world Space layer: Frozen Planet, Desert Planet, Jungle Planet (start), and Ring (starts NOT consumed).",
                     "Space View is ALWAYS viewable regardless of having space vehicles. Controlling ships requires building fleet at Airpad.",
-                    "Space battles include Escorts, Transports (random cargo [PH]), Orbital Defenses, Infected Ships, Carriers & Pods.",
                     "Ship travel / landing uses a 2-second fade transition. Global Infestation % shows thirds: 0–33 Feral, 34–66 Hive/Pods, 67–100 Flood Planet.",
                 ))
             }
@@ -126,7 +161,12 @@ fun HowToPlayScreen(
 }
 
 /**
- * BUILD 1.0.5 Segment 6 — Filterable Unit Index covering all 54 locked roster sprites + 9 base buildings.
+ * Filterable Unit Index covering all 54 locked roster sprites + 9 base buildings.
+ * Build 1.0.8 Bug 36 Fix:
+ * - Fixed-size 68dp clipped thumbnail box with aspect-preserved centered full sprites (no crop, crisp pixels).
+ * - Fixed 84dp opaque row height preventing overlap/ghosting during fast scrolling.
+ * - Non-overlapping name, role/size badge, and stats rows.
+ * - All 5 filter chips (All, UNSC, Base, Passive, Flood) clearly visible and horizontally scrollable.
  */
 @Composable
 fun UnitIndexScreen(
@@ -149,8 +189,7 @@ fun UnitIndexScreen(
         modifier = modifier
             .fillMaxSize()
             .background(VoidSlate)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .testTag("unit_index_screen"),
     ) {
         RefHeader(
             title = "UNIT INDEX (${filtered.size}/${allEntries.size})",
@@ -158,30 +197,64 @@ fun UnitIndexScreen(
             onBack = onBack,
         )
 
-        Row(
+        Surface(
+            color = PanelDark.copy(alpha = 0.92f),
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .border(0.5.dp, MetalBorder),
         ) {
-            listOf("ALL" to "All (63)", "UNSC" to "UNSC (19)", "BASE" to "Base (9)", "PASSIVE" to "Passive (27)", "FLOOD" to "Flood (8)").forEach { (key, label) ->
-                FilterChip(
-                    selected = filter == key,
-                    onClick = { filter = key },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .displayCutoutPadding()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("unit_index_filters"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    "ALL" to "All (63)",
+                    "UNSC" to "UNSC (19)",
+                    "BASE" to "Base (9)",
+                    "PASSIVE" to "Passive (27)",
+                    "FLOOD" to "Flood (8)",
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = filter == key,
+                        onClick = { filter = key },
+                        label = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                        modifier = Modifier.testTag("unit_filter_${key.lowercase()}"),
+                    )
+                }
             }
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .padding(horizontal = 12.dp)
+                .clipToBounds()
+                .testTag("unit_index_list"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(filtered, key = { it.name }) { sprite ->
+            item { Spacer(modifier = Modifier.height(6.dp)) }
+            items(
+                items = filtered,
+                key = { it.name },
+                contentType = { "unit_row" },
+            ) { sprite ->
                 UnitIndexRow(sprite)
             }
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item { Spacer(modifier = Modifier.height(14.dp)) }
         }
     }
 }
@@ -197,60 +270,118 @@ private fun UnitIndexRow(sprite: UnitSpriteId) {
         SpriteFaction.FLOOD -> FloodToxic
     }
 
+    val roleLabel = when {
+        prodSpec != null -> prodSpec.producer.displayName
+        bldgType != null -> "Structure"
+        sprite.faction == SpriteFaction.FLOOD -> "Flood"
+        else -> "Passive"
+    }
+
     Surface(
         color = PanelDark,
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth().border(0.75.dp, MetalBorder, MaterialTheme.shapes.small),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(84.dp)
+            .clipToBounds()
+            .border(0.75.dp, MetalBorder, MaterialTheme.shapes.small)
+            .testTag("unit_row_${sprite.name.lowercase()}"),
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Fixed square thumbnail box: full sprite ALWAYS fits centered, uncropped, crisp pixels
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .background(Color(0xFF1A2018))
-                    .border(1.dp, accent.copy(alpha = 0.5f)),
+                    .size(68.dp)
+                    .background(Color(0xFF151B14), MaterialTheme.shapes.extraSmall)
+                    .border(1.dp, accent.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall)
+                    .clipToBounds(),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(modifier = Modifier.size(40.dp)) {
-                    val scale = minOf(size.width / bmp.width, size.height / bmp.height)
-                    val dw = (bmp.width * scale).roundToInt().coerceAtLeast(8)
-                    val dh = (bmp.height * scale).roundToInt().coerceAtLeast(8)
-                    val ox = ((size.width - dw) * 0.5f).roundToInt()
-                    val oy = ((size.height - dh) * 0.5f).roundToInt()
-                    drawImage(bmp, IntOffset(ox, oy), IntSize(dw, dh), filterQuality = FilterQuality.None)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
+                ) {
+                    val fit = computeThumbnailFit(
+                        spriteWidth = bmp.width,
+                        spriteHeight = bmp.height,
+                        boxWidth = size.width,
+                        boxHeight = size.height,
+                        innerPadding = 6.dp.toPx(),
+                    )
+                    drawImage(
+                        image = bmp,
+                        dstOffset = IntOffset(fit.offsetX, fit.offsetY),
+                        dstSize = IntSize(fit.width, fit.height),
+                        filterQuality = FilterQuality.None,
+                    )
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(sprite.displayName, style = MaterialTheme.typography.titleSmall, color = accent)
+                    Text(
+                        text = sprite.displayName,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "${sprite.widthPx}×${sprite.heightPx} · ${sprite.category.label}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "Role: $roleLabel · Faction: ${sprite.faction.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
                 val detail = when {
                     prodSpec != null ->
-                        "Cost: ${prodSpec.supplyCost} Sup / ${prodSpec.creditCost} Cr · ${prodSpec.buildTimeSec}s · HP ${prodSpec.maxHp.toInt()} · DMG ${prodSpec.damage.toInt()}" +
+                        "${prodSpec.supplyCost} Sup / ${prodSpec.creditCost} Cr · ${prodSpec.buildTimeSec}s · HP ${prodSpec.maxHp.toInt()} · DMG ${prodSpec.damage.toInt()}" +
                             (prodSpec.labelTag?.let { " · [$it]" } ?: " · [PH]")
                     bldgType != null ->
-                        "Cost: ${bldgType.supplyCost} Sup / ${bldgType.creditCost} Cr · Pwr ${bldgType.powerDelta} · Staff ${bldgType.maxStaff} · ${bldgType.description}"
+                        "${bldgType.supplyCost} Sup / ${bldgType.creditCost} Cr · Pwr ${bldgType.powerDelta} · Staff ${bldgType.maxStaff} · ${bldgType.description}"
                     sprite.faction == SpriteFaction.FLOOD ->
                         if (sprite == UnitSpriteId.FLOOD_PURE_STALKER || sprite == UnitSpriteId.FLOOD_PURE_TANK || sprite == UnitSpriteId.FLOOD_PURE_RANGED) {
-                            "Post-Hive/Coordinated ONLY (NOT starting guard) · Shape-shifts dynamically [LOCKED]"
+                            "Post-Hive ONLY (not starting guard) · Shape-shifts [LOCKED]"
                         } else {
-                            "Event-driven biomass horror · Eats passives/units for Mass (0 start) [LOCKED]"
+                            "Event-driven biomass horror · Eats units for Mass (0 start) [LOCKED]"
                         }
-                    else -> "Passive colony entity · Claimable by UNSC or infested preserving silhouette [LOCKED]"
+                    else -> "Claimable by UNSC or infested preserving silhouette [LOCKED]"
                 }
-                Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -260,15 +391,30 @@ private fun UnitIndexRow(sprite: UnitSpriteId) {
 private fun RefHeader(title: String, subtitle: String, onBack: () -> Unit) {
     Surface(color = PanelDark, modifier = Modifier.fillMaxWidth().border(0.5.dp, MetalBorder)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp, horizontal = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .displayCutoutPadding()
+                .padding(vertical = 4.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("ref_back_button")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
             }
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = UnscOliveBright)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = UnscOliveBright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
