@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.11).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.12).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -87,7 +87,28 @@ class GameSimulation(
     var nestPos: Pair<Float, Float> = 2688f to 512f
         private set
 
+    private data class SurfaceSectorState(
+        val entities: MutableList<SimEntity> = mutableListOf(),
+        val corruptionPatches: MutableList<CorruptionPatch> = mutableListOf(),
+        var totalInitialPassives: Int = 1,
+        var consumedPassiveAssets: Int = 0,
+        var floodMass: Int = PlaceholderTuning.INITIAL_FLOOD_MASS,
+        var totalMassEarned: Int = 0,
+        var floodStage: FloodStage = FloodStage.FERAL,
+        var wavesLaunched: Int = 0,
+        var hqPos: Pair<Float, Float> = 512f to 2560f,
+        var colonyPos: Pair<Float, Float> = 1600f to 1600f,
+        var nestPos: Pair<Float, Float> = 2688f to 512f,
+    )
+
+    private val sectorStates = mutableMapOf<String, SurfaceSectorState>()
+    private var suppressHiddenLogs = false
+    private var isBackgroundTick = false
+    private var cityHelpAlertCooldownSec = 0f
+    private var cityHelpAlertActive = false
+
     private var totalInitialPassives = 1
+    private var consumedPassiveAssets = 0
 
     init {
         reset(startPlaying = false)
@@ -98,6 +119,7 @@ class GameSimulation(
         nextEventId = 1
         nextQueueId = 1
         simTimeSec = 0f
+        consumedPassiveAssets = 0
         floodMass = PlaceholderTuning.INITIAL_FLOOD_MASS
         totalMassEarned = 0
         floodStage = FloodStage.FERAL
@@ -114,6 +136,11 @@ class GameSimulation(
         spaceTracers.clear()
         spaceBursts.clear()
         spaceAlerts.clear()
+        sectorStates.clear()
+        suppressHiddenLogs = false
+        isBackgroundTick = false
+        cityHelpAlertCooldownSec = 0f
+        cityHelpAlertActive = false
         nextSpaceActorId = 1
         nextSpaceAlertId = 1
         orbitalSupportCooldownSec = 0f
@@ -125,31 +152,27 @@ class GameSimulation(
         strategicLocations.addAll(locs)
         floodStartRingId = ringId
         selectedLocationId = activeLocationId
-        // BUG 42: Spawn starting UNSC Escort + Transport fleet orbiting Jungle Planet so Space controls are immediately testable!
+        // Spawn starting UNSC Escort + Transport fleet orbiting Jungle Planet so Space controls are immediately testable
         spawnStartingSpaceFleet()
-        addSpaceAlert(floodStartRingId, "Ring outbreak + feral pods spotted (NOT yet consumed)", isFlood = true)
+        // Bug 41: NO Ring outbreak alert at t=0 — Ring Flood stays hidden until detected by scouting/relay!
         addSpaceAlert(activeLocationId, "Starting Escort + Transport fleet online in Jungle orbit", isFlood = false)
         phase = if (startPlaying) GamePhase.PLAYING else GamePhase.MENU
 
-        // 1. Player UNSC Start Pocket — SW (max practical wrapped distance on 3200x3200 torus!)
+        // 1. Player UNSC Start Pocket on Jungle Planet — SW (CLEAN, ZERO Flood on player planet!)
         hqPos = 512f to 2560f
         val hq = spawnUnscBuilding(BuildingType.HQ, hqPos.first, hqPos.second)
         val mine = spawnUnscBuilding(BuildingType.MINE, 384f, 2560f)
         val reactor = spawnUnscBuilding(BuildingType.REACTOR, 640f, 2560f)
 
-        // Starting mobile force (2 Marine squads selected by default + Group 1 + autonomous perimeter patrol)
+        // Starting mobile force: 2 Marine squads selected by default + Group 1, IDLE until player orders patrol/move!
         val m1 = spawnCombatUnit(UnitCatalog.specFor(UnitSpriteId.MARINE_SQUAD)!!, 464f, 2440f, selected = true)
         val m2 = spawnCombatUnit(UnitCatalog.specFor(UnitSpriteId.MARINE_SQUAD)!!, 560f, 2440f, selected = true)
         m1.controlGroup = 1
         m2.controlGroup = 1
-        m1.orderType = OrderType.PATROL
-        m1.patrolAnchorX = 464f; m1.patrolAnchorY = 2440f
-        m1.targetX = 464f; m1.targetY = 2368f
-        m2.orderType = OrderType.PATROL
-        m2.patrolAnchorX = 560f; m2.patrolAnchorY = 2440f
-        m2.targetX = 560f; m2.targetY = 2368f
+        m1.orderType = OrderType.IDLE
+        m2.orderType = OrderType.IDLE
 
-        // 5 civilian workers (all 5 visual job variants), staffed on Mine & Reactor right away (Group 2)
+        // 5 civilian workers visibly staffing Mine, Reactor & HQ (Group 2)
         val c1 = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, 384f, 2624f)
         val c2 = spawnCivilian(UnitSpriteId.CIV_ENGINEER, Faction.UNSC, 424f, 2608f)
         val c3 = spawnCivilian(UnitSpriteId.CIV_SCIENTIST, Faction.UNSC, 640f, 2624f)
@@ -162,7 +185,7 @@ class GameSimulation(
         assignWorkerToBuilding(c4, hq)
         assignWorkerToBuilding(c5, hq)
 
-        // 2. Neutral Passive Colony — Center (~1450u+ from BOTH player SW and Flood NE!)
+        // 2. Neutral Passive Colony / City — Center (alive, bustling, defended by autonomous passive military patrol!)
         colonyPos = 1600f to 1600f
         spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 1520f, 1520f)
         spawnPassiveBuilding(UnitSpriteId.BLDG_FARM, Faction.PASSIVE, 1680f, 1500f)
@@ -177,55 +200,186 @@ class GameSimulation(
         spawnVehicle(UnitSpriteId.CIV_AMBULANCE, Faction.PASSIVE, 1720f, 1615f)
         spawnVehicle(UnitSpriteId.CIV_ENG_VEHICLE, Faction.PASSIVE, 1595f, 1445f)
 
-        // Neutral passive workers at colony with gentle local patrol routes (non-static, stays passive!)
-        val pw1 = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 1565f, 1575f)
-        pw1.orderType = OrderType.PATROL; pw1.patrolAnchorX = 1565f; pw1.patrolAnchorY = 1575f; pw1.targetX = 1625f; pw1.targetY = 1555f
-        val pw2 = spawnCivilian(UnitSpriteId.CIV_ENGINEER, Faction.PASSIVE, 1640f, 1555f)
-        pw2.orderType = OrderType.PATROL; pw2.patrolAnchorX = 1640f; pw2.patrolAnchorY = 1555f; pw2.targetX = 1580f; pw2.targetY = 1615f
-        val pw3 = spawnCivilian(UnitSpriteId.CIV_SCIENTIST, Faction.PASSIVE, 1645f, 1615f)
-        pw3.orderType = OrderType.PATROL; pw3.patrolAnchorX = 1645f; pw3.patrolAnchorY = 1615f; pw3.targetX = 1610f; pw3.targetY = 1660f
-        spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2260f, 940f) // Outpost risk zone — untouched at start
+        // Passive civilians work & travel between city buildings/vehicles, flee Flood, can be rescued/claimed or infected
+        listOf(
+            spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 1565f, 1575f) to 0,
+            spawnCivilian(UnitSpriteId.CIV_ENGINEER, Faction.PASSIVE, 1640f, 1555f) to 2,
+            spawnCivilian(UnitSpriteId.CIV_SCIENTIST, Faction.PASSIVE, 1645f, 1615f) to 4,
+            spawnCivilian(UnitSpriteId.CIV_MEDIC, Faction.PASSIVE, 1525f, 1640f) to 6,
+        ).forEach { (pw, wp) ->
+            pw.orderType = OrderType.WORK
+            pw.patrolWaypointIndex = wp
+        }
+        // Passive city outpost near NE clearing (safe at start until a Flood pod lands!)
+        spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 2260f, 940f).also {
+            it.orderType = OrderType.WORK
+            it.patrolWaypointIndex = 1
+        }
         spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 2280f, 980f)
 
-        // 3. HARDER Feral Flood Nest Stronghold — NE (~3072u Euclidean distance from Player SW on 3200x3200 Box Arena!)
-        // LOCKED RULE: ZERO Pure Forms at start — Pure Forms unlock ONLY after Hive/Coordinated Mass!
-        nestPos = 2688f to 512f
-        spawnFloodNest(nestPos.first, nestPos.second)
-        val guards = listOf(
-            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2585f, 580f),
-            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2655f, 615f),
-            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2740f, 590f),
-            spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2610f, 445f),
-            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2575f, 515f),
-            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2635f, 600f),
-            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2755f, 535f),
-            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2555f, 560f),
-            spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2645f, 435f),
-            spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2615f, 540f),
-            spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2705f, 460f),
-        )
-        // Local Nest-perimeter patrol only (keeps Nest alive, never rushes colony, zero idle Mass gain!)
-        guards.forEachIndexed { idx, g ->
-            val a = idx * 0.58f
-            g.orderType = OrderType.PATROL
-            g.patrolAnchorX = g.x
-            g.patrolAnchorY = g.y
-            g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a).toFloat() * 110f, worldWidth, g.radius + 16f)
-            g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a).toFloat() * 110f, worldHeight, g.radius + 16f)
+        // Passive military patrols defending the city perimeter (react to Flood & call HELP distress alert!)
+        listOf(
+            Triple(1470f to 1470f, 1730f to 1470f, 0),
+            Triple(1760f to 1760f, 1440f to 1760f, 1),
+            Triple(1840f to 1560f, 1840f to 1720f, 2),
+        ).forEach { (a, b, _) ->
+            val guard = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.PASSIVE, a.first, a.second)
+            guard.orderType = OrderType.PATROL
+            guard.patrolAnchorX = a.first
+            guard.patrolAnchorY = a.second
+            guard.targetX = b.first
+            guard.targetY = b.second
         }
 
-        // Horror biomass corruption anchored strictly around the Flood Nest (grows ONLY from events/conversions)
-        corruptionPatches.add(CorruptionPatch(nestPos.first, nestPos.second, 360f, 1.0f, 101))
-        corruptionPatches.add(CorruptionPatch(nestPos.first - 210f, nestPos.second + 150f, 190f, 0.72f, 202))
-        corruptionPatches.add(CorruptionPatch(nestPos.first + 165f, nestPos.second + 125f, 165f, 0.65f, 303))
-        corruptionPatches.add(CorruptionPatch(nestPos.first - 140f, nestPos.second - 130f, 150f, 0.60f, 404))
+        // Bug 41: ZERO Flood bodies, ZERO Flood nests, ZERO corruption on Jungle Planet at start!
+        nestPos = 2688f to 512f
 
         totalInitialPassives = entities.count {
             it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE ||
                 (it.kind == EntityKind.CIVILIAN && it.faction == Faction.PASSIVE)
         }.coerceAtLeast(1)
 
-        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Unified Planet/Space RTS · Escort+Transport online · Mass = 0.")
+        // Build hidden autonomous Ring ecosystem in sectorStates[ID_RING] (NOT consumed, starts at 0% & Mass 0!)
+        initHiddenRingSector()
+        syncActiveLocationStats()
+        syncRingLocationStats()
+
+        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Jungle clean · Passive city patrolling · Scout Ring/Space! [Mass=0]")
+    }
+
+    private fun initHiddenRingSector() {
+        val ringState = SurfaceSectorState(
+            hqPos = 512f to 2560f,
+            colonyPos = 2050f to 960f,
+            nestPos = 2688f to 512f,
+        )
+        runInSectorState(ringState, suppressLogs = true, background = true) {
+            // Ring passive outpost hosts (untouched at t=0 — Flood consumes them organically in background!)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 2140f, 890f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_DEPOT, Faction.PASSIVE, 2060f, 1020f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_CLINIC, Faction.PASSIVE, 2240f, 1010f)
+            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 2160f, 960f)
+            listOf(2120f to 920f, 2210f to 950f, 2090f to 990f, 2290f to 940f).forEachIndexed { idx, (cx, cy) ->
+                val rc = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, cx, cy)
+                rc.orderType = OrderType.WORK
+                rc.patrolWaypointIndex = idx
+            }
+            val rGuard = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.PASSIVE, 2180f, 900f)
+            rGuard.orderType = OrderType.PATROL
+            rGuard.patrolAnchorX = 2180f; rGuard.patrolAnchorY = 900f
+            rGuard.targetX = 2280f; rGuard.targetY = 990f
+
+            // Hardened Ring Flood Nest — ZERO Pure Forms at start (unlock ONLY at Hive+)!
+            spawnFloodNest(nestPos.first, nestPos.second)
+            val guards = listOf(
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2585f, 580f),
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2655f, 615f),
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2740f, 590f),
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, 2610f, 445f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2575f, 515f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2635f, 600f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2755f, 535f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2555f, 560f),
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, 2645f, 435f),
+                spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2615f, 540f),
+                spawnFloodUnit(EntityKind.FLOOD_CARRIER, 2705f, 460f),
+            )
+            guards.forEachIndexed { idx, g ->
+                val a = idx * 0.58f
+                g.orderType = OrderType.PATROL
+                g.patrolAnchorX = g.x
+                g.patrolAnchorY = g.y
+                g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a).toFloat() * 125f, worldWidth, g.radius + 16f)
+                g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a).toFloat() * 125f, worldHeight, g.radius + 16f)
+            }
+            corruptionPatches.add(CorruptionPatch(nestPos.first, nestPos.second, 360f, 1.0f, 101))
+            corruptionPatches.add(CorruptionPatch(nestPos.first - 210f, nestPos.second + 150f, 190f, 0.72f, 202))
+            corruptionPatches.add(CorruptionPatch(nestPos.first + 165f, nestPos.second + 125f, 165f, 0.65f, 303))
+            corruptionPatches.add(CorruptionPatch(nestPos.first - 140f, nestPos.second - 130f, 150f, 0.60f, 404))
+            totalInitialPassives = entities.count {
+                it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE ||
+                    (it.kind == EntityKind.CIVILIAN && it.faction == Faction.PASSIVE)
+            }.coerceAtLeast(1)
+        }
+        sectorStates[SpaceCatalog.ID_RING] = ringState
+    }
+
+    private fun saveCurrentSectorState() {
+        sectorStates[activeLocationId] = SurfaceSectorState(
+            entities = entities.toMutableList(),
+            corruptionPatches = corruptionPatches.toMutableList(),
+            totalInitialPassives = totalInitialPassives,
+            consumedPassiveAssets = consumedPassiveAssets,
+            floodMass = floodMass,
+            totalMassEarned = totalMassEarned,
+            floodStage = floodStage,
+            wavesLaunched = wavesLaunched,
+            hqPos = hqPos,
+            colonyPos = colonyPos,
+            nestPos = nestPos,
+        )
+    }
+
+    private fun loadSectorState(state: SurfaceSectorState) {
+        entities.clear()
+        entities.addAll(state.entities)
+        corruptionPatches.clear()
+        corruptionPatches.addAll(state.corruptionPatches)
+        totalInitialPassives = state.totalInitialPassives
+        consumedPassiveAssets = state.consumedPassiveAssets
+        floodMass = state.floodMass
+        totalMassEarned = state.totalMassEarned
+        floodStage = state.floodStage
+        wavesLaunched = state.wavesLaunched
+        hqPos = state.hqPos
+        colonyPos = state.colonyPos
+        nestPos = state.nestPos
+    }
+
+    private inline fun runInSectorState(
+        state: SurfaceSectorState,
+        suppressLogs: Boolean,
+        background: Boolean,
+        block: () -> Unit,
+    ) {
+        val prevState = SurfaceSectorState(
+            entities = entities.toMutableList(),
+            corruptionPatches = corruptionPatches.toMutableList(),
+            totalInitialPassives = totalInitialPassives,
+            consumedPassiveAssets = consumedPassiveAssets,
+            floodMass = floodMass,
+            totalMassEarned = totalMassEarned,
+            floodStage = floodStage,
+            wavesLaunched = wavesLaunched,
+            hqPos = hqPos,
+            colonyPos = colonyPos,
+            nestPos = nestPos,
+        )
+        val prevSuppress = suppressHiddenLogs
+        val prevBackground = isBackgroundTick
+        loadSectorState(state)
+        suppressHiddenLogs = suppressLogs
+        isBackgroundTick = background
+        try {
+            block()
+            state.entities.clear()
+            state.entities.addAll(entities)
+            state.corruptionPatches.clear()
+            state.corruptionPatches.addAll(corruptionPatches)
+            state.totalInitialPassives = totalInitialPassives
+            state.consumedPassiveAssets = consumedPassiveAssets
+            state.floodMass = floodMass
+            state.totalMassEarned = totalMassEarned
+            state.floodStage = floodStage
+            state.wavesLaunched = wavesLaunched
+            state.hqPos = hqPos
+            state.colonyPos = colonyPos
+            state.nestPos = nestPos
+        } finally {
+            loadSectorState(prevState)
+            suppressHiddenLogs = prevSuppress
+            isBackgroundTick = prevBackground
+        }
     }
 
     fun startGame() {
@@ -579,17 +733,24 @@ class GameSimulation(
 
     // ---------- Event-Driven Flood Mass & Wave Launcher (LOCKED RULE) ----------
 
+    fun canSpawnPureForm(stage: FloodStage = floodStage): Boolean =
+        stage.ordinal >= FloodStage.HIVE.ordinal
+
     fun addFloodMassFromEvent(amount: Int, reasonTag: String) {
         if (amount <= 0) return
         floodMass += amount
         totalMassEarned += amount
         updateFloodStageFromMass()
         logEvent(reasonTag, "+$amount Flood Mass (total $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD})", isFlood = true)
-        while (floodMass >= PlaceholderTuning.WAVE_MASS_THRESHOLD) {
+        while (floodMass >= PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD) {
             val nest = entities.firstOrNull { it.isFloodNest } ?: break
-            floodMass -= PlaceholderTuning.WAVE_MASS_THRESHOLD
+            floodMass -= PlaceholderTuning.POD_LAUNCH_MASS_THRESHOLD
             wavesLaunched++
             launchWaveFromNest(nest)
+            // Bug 41: Ring (or any Flood nest reaching Mass threshold [PH]) launches pod/spore through Space!
+            if (isBackgroundTick || activeLocationId == SpaceCatalog.ID_RING || strategicLocations.any { it.owner == LocationOwner.FLOOD_HELD }) {
+                launchFloodSpaceEventFromHeldLocation()
+            }
         }
     }
 
@@ -603,8 +764,8 @@ class GameSimulation(
         if (next != floodStage) {
             floodStage = next
             logEvent("STAGE", "Flood evolved to ${next.label.uppercase()} (earned Mass: $totalMassEarned)", isFlood = true, isAlert = true)
-            // Fully infested locations can launch pods/spores when Flood reaches Hive or higher!
-            if (next.ordinal >= FloodStage.HIVE.ordinal) {
+            // Fully infested/active Hive locations can launch pods/spores when Flood reaches Hive or higher!
+            if (canSpawnPureForm(next)) {
                 launchFloodSpaceEventFromHeldLocation()
             }
         }
@@ -732,7 +893,7 @@ class GameSimulation(
         fleetSpriteIds.add(UnitSpriteId.PHOENIX)
         playerSpaceVehicles = fleetSpriteIds.size
 
-        // Two feral Flood Spore Pods patrolling near Ring Installation (NOT attacking Jungle at t=0!)
+        // Two feral Flood Spore Pods patrolling hidden near Ring Installation (undetected until player scouts!)
         if (ring != null) {
             listOf(-120f to -30f, 115f to 45f).forEachIndexed { idx, (ox, oy) ->
                 val ax = WrapMath.wrap(ring.x + ox, SpaceCatalog.SPACE_WIDTH)
@@ -761,6 +922,7 @@ class GameSimulation(
                         speed = 54f,
                         radius = 24f,
                         isPersistentShip = true,
+                        detectedByPlayer = false,
                     ),
                 )
             }
@@ -1003,15 +1165,19 @@ class GameSimulation(
         return true
     }
 
-    fun launchFloodSpaceEventFromHeldLocation(forceKind: SpaceActorKind? = null) {
+    fun launchFloodSpaceEventFromHeldLocation(forceKind: SpaceActorKind? = null): Boolean {
         val held = strategicLocations.filter { it.owner == LocationOwner.FLOOD_HELD }
         val origin = held.randomOrNull(rng)
-            ?: strategicLocations.firstOrNull { it.floodNests > 0 && it.id != activeLocationId }
-            ?: return
+            ?: strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING && it.floodNests > 0 }
+            ?: strategicLocations.firstOrNull { it.floodNests > 0 }
+            ?: return false
         val target = strategicLocations
             .filter { it.id != origin.id && it.owner != LocationOwner.FLOOD_HELD }
-            .minByOrNull { WrapMath.distance(origin.x, origin.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
-            ?: return
+            .minByOrNull {
+                if (it.id == SpaceCatalog.ID_JUNGLE) 0f
+                else WrapMath.distance(origin.x, origin.y, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+            }
+            ?: return false
         val kind = forceKind ?: when (floodStage) {
             FloodStage.COORDINATED -> if (rng.nextBoolean()) SpaceActorKind.FLOOD_CARRIER else SpaceActorKind.FLOOD_SPORE
             FloodStage.PROTO_GRAVEMIND -> if (rng.nextBoolean()) SpaceActorKind.FLOOD_INFECTED_SHIP else SpaceActorKind.FLOOD_SPORE
@@ -1023,37 +1189,42 @@ class GameSimulation(
             SpaceActorKind.FLOOD_SPORE -> Triple(120f, 14f, 130f)
             else -> Triple(95f, 12f, 120f)
         }
-        spaceActors.add(
-            SpaceActor(
-                id = nextSpaceActorId++,
-                kind = kind,
-                faction = Faction.FLOOD,
-                label = "${kind.label} -> ${target.name}",
-                x = origin.x,
-                y = origin.y,
-                originId = origin.id,
-                targetId = target.id,
-                progress = 0f,
-                spriteId = if (kind == SpaceActorKind.FLOOD_POD || kind == SpaceActorKind.FLOOD_SPORE) UnitSpriteId.FLOOD_INFECTION else UnitSpriteId.CIV_FREIGHTER,
-                hp = hp,
-                maxHp = hp,
-                damage = dmg,
-                attackRange = range,
-                orderType = SpaceOrderType.DOCK,
-                targetLocationId = target.id,
-                targetX = target.x,
-                targetY = target.y,
-                speed = when (kind) {
-                    SpaceActorKind.FLOOD_POD -> 90f
-                    SpaceActorKind.FLOOD_INFECTED_SHIP -> 72f
-                    SpaceActorKind.FLOOD_SPORE -> 62f
-                    else -> 54f
-                },
-            ),
+        val startDetected = origin.floodDiscovered
+        val actor = SpaceActor(
+            id = nextSpaceActorId++,
+            kind = kind,
+            faction = Faction.FLOOD,
+            label = "${kind.label} -> ${target.name}",
+            x = origin.x,
+            y = origin.y,
+            originId = origin.id,
+            targetId = target.id,
+            progress = 0f,
+            spriteId = if (kind == SpaceActorKind.FLOOD_POD || kind == SpaceActorKind.FLOOD_SPORE) UnitSpriteId.FLOOD_INFECTION else UnitSpriteId.CIV_FREIGHTER,
+            hp = hp,
+            maxHp = hp,
+            damage = dmg,
+            attackRange = range,
+            orderType = SpaceOrderType.DOCK,
+            targetLocationId = target.id,
+            targetX = target.x,
+            targetY = target.y,
+            speed = when (kind) {
+                SpaceActorKind.FLOOD_POD -> 90f
+                SpaceActorKind.FLOOD_INFECTED_SHIP -> 72f
+                SpaceActorKind.FLOOD_SPORE -> 62f
+                else -> 54f
+            },
+            detectedByPlayer = startDetected,
         )
-        addSpaceAlert(target.id, "${origin.name} launched ${kind.label} toward ${target.name}", isFlood = true)
-        target.hasAlert = true
-        target.alertText = "Incoming ${kind.label}!"
+        spaceActors.add(actor)
+        // Bug 41: Alert ONLY when already discovered or when detected later by relay/fleet vision!
+        if (startDetected) {
+            addSpaceAlert(target.id, "${origin.name} launched ${kind.label} toward ${target.name}", isFlood = true)
+            target.hasAlert = true
+            target.alertText = "Incoming ${kind.label}!"
+        }
+        return true
     }
 
     fun selectStrategicLocation(locationId: String?) {
@@ -1062,17 +1233,64 @@ class GameSimulation(
 
     fun travelToLocation(locationId: String): Boolean {
         val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
+        if (dest.id == activeLocationId) return true
+        saveCurrentSectorState()
         activeLocationId = dest.id
         selectedLocationId = dest.id
-        if (playerSpaceVehicles > 0 && dest.owner == LocationOwner.PASSIVE) {
+        val nextState = sectorStates.getOrPut(dest.id) { createInitialColonySectorState(dest) }
+        loadSectorState(nextState)
+
+        // Bug 41: Scouting / landing at Ring discovers the hidden Flood outbreak!
+        if (dest.isRingHiddenSource && !dest.floodDiscovered) {
+            discoverRingFlood("UNSC scouted ${dest.name} — Flood outbreak discovered!")
+        }
+
+        if (playerSpaceVehicles > 0 && dest.owner == LocationOwner.PASSIVE && dest.floodNests == 0) {
             dest.owner = LocationOwner.UNSC
             dest.hasPlayerBase = true
             dest.orbitalDefenseHp = max(dest.orbitalDefenseHp, 200f)
-            // Transport deploys a real air escort unit hovering on the air layer near HQ/landing pad
             deployTransportedAirUnit(UnitSpriteId.FALCON, hqPos.first + 80f, hqPos.second - 110f)
             addSpaceAlert(dest.id, "UNSC transport landed at ${dest.name} (Falcon air unit docked)", isFlood = false)
         }
+        syncActiveLocationStats()
         return true
+    }
+
+    private fun createInitialColonySectorState(loc: StrategicLocation): SurfaceSectorState {
+        val st = SurfaceSectorState()
+        runInSectorState(st, suppressLogs = true, background = true) {
+            hqPos = 512f to 2560f
+            colonyPos = 1600f to 1600f
+            spawnUnscBuilding(BuildingType.HQ, hqPos.first, hqPos.second)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 1520f, 1520f)
+            spawnPassiveBuilding(UnitSpriteId.BLDG_WAREHOUSE, Faction.PASSIVE, 1680f, 1580f)
+            spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 1590f, 1680f)
+            spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.PASSIVE, 1560f, 1580f).also { it.orderType = OrderType.WORK }
+            val militia = spawnCivilian(UnitSpriteId.CIV_MILITIA, Faction.PASSIVE, 1480f, 1490f)
+            militia.orderType = OrderType.PATROL
+            militia.patrolAnchorX = 1480f; militia.patrolAnchorY = 1490f
+            militia.targetX = 1720f; militia.targetY = 1490f
+            totalInitialPassives = entities.count {
+                it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE ||
+                    (it.kind == EntityKind.CIVILIAN && it.faction == Faction.PASSIVE)
+            }.coerceAtLeast(1)
+        }
+        return st
+    }
+
+    fun discoverRingFlood(reason: String) {
+        val ring = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING } ?: return
+        if (ring.floodDiscovered) return
+        ring.floodDiscovered = true
+        ring.hasAlert = true
+        ring.alertText = "Flood outbreak discovered on Ring!"
+        ring.owner = if (ring.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
+        // Reveal patrolling Flood pods orbiting Ring
+        spaceActors.filter { it.faction == Faction.FLOOD && it.originId == ring.id }.forEach {
+            it.detectedByPlayer = true
+        }
+        addSpaceAlert(ring.id, reason, isFlood = true)
+        logEvent("DISCOVERY", reason, isFlood = true, isAlert = true)
     }
 
     fun deployTransportedAirUnit(spriteId: UnitSpriteId, x: Float, y: Float): SimEntity {
@@ -1221,6 +1439,9 @@ class GameSimulation(
         spaceBursts.forEach { it.ttl -= dt }
         spaceBursts.removeAll { it.ttl <= 0f }
 
+        // 0. Bug 41 Space Detection & Discovery (relay / fleet vision ONLY — zero psychic alerts!)
+        tickSpaceDetection()
+
         // 1. Orbital Defense platforms auto-engage approaching Flood Space actors!
         // Skip local feral patrol pods belonging to the same Ring so they orbit calmly until engaged.
         for (loc in strategicLocations) {
@@ -1360,6 +1581,45 @@ class GameSimulation(
         return false
     }
 
+    private fun tickSpaceDetection() {
+        val unscShips = spaceActors.filter { it.alive && it.faction == Faction.UNSC }
+        val relayWorlds = strategicLocations.filter { it.owner != LocationOwner.FLOOD_HELD && (it.hasPlayerBase || it.orbitalDefenseHp > 0f) }
+
+        val ring = strategicLocations.firstOrNull { it.isRingHiddenSource && !it.floodDiscovered }
+        if (ring != null) {
+            val scouted = unscShips.any {
+                WrapMath.distance(it.x, it.y, ring.x, ring.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_VISION_RANGE
+            }
+            if (scouted) {
+                discoverRingFlood("Fleet sensors detected Flood outbreak on ${ring.name}!")
+            }
+        }
+
+        for (actor in spaceActors) {
+            if (!actor.alive || actor.faction != Faction.FLOOD || actor.detectedByPlayer) continue
+            val seenByFleet = unscShips.any {
+                WrapMath.distance(it.x, it.y, actor.x, actor.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_VISION_RANGE
+            }
+            val seenByRelay = relayWorlds.any {
+                // Skip Ring's own passive orbital sensor detecting its own hidden local patrol pods
+                !(actor.originId == it.id && actor.orderType == SpaceOrderType.PATROL && !it.floodDiscovered) &&
+                    WrapMath.distance(it.x, it.y, actor.x, actor.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.RELAY_DETECT_RANGE
+            }
+            if (seenByFleet || seenByRelay) {
+                actor.detectedByPlayer = true
+                val dest = strategicLocations.firstOrNull { it.id == actor.targetId }
+                val source = if (seenByFleet) "Fleet radar" else "Orbital relay"
+                val msg = "$source detected ${actor.kind.label}${dest?.let { " near ${it.name}" } ?: ""}!"
+                addSpaceAlert(actor.targetId, msg, isFlood = true)
+                logEvent("DETECT", msg, isFlood = true, isAlert = true)
+                if (dest != null && !actor.isPersistentShip) {
+                    dest.hasAlert = true
+                    dest.alertText = "Incoming ${actor.kind.label}!"
+                }
+            }
+        }
+    }
+
     private fun resolveSpaceArrival(actor: SpaceActor, t: StrategicLocation, finished: MutableList<SpaceActor>) {
         if (actor.isPersistentShip) {
             if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_ESCORT && (t.floodBodies > 0 || t.floodNests > 0)) {
@@ -1392,16 +1652,24 @@ class GameSimulation(
             t.infestationPercent = (t.infestationPercent + infGain).coerceAtMost(100)
             t.floodBodies += 3
             if (t.floodNests == 0) t.floodNests = 1
+            t.floodDiscovered = true
             t.owner = if (t.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
             t.hasAlert = true
             t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Flood Planet! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest"
             addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
             if (t.id == activeLocationId) {
-                val n = entities.firstOrNull { it.isFloodNest }
-                if (n != null) {
-                    spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 40f, n.y + 40f)
-                    spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 20f, n.y + 60f)
+                var n = entities.firstOrNull { it.isFloodNest }
+                if (n == null) {
+                    // Bug 41: First Flood pod landing on clean Jungle Planet establishes an infection nest away from HQ!
+                    val lx = 2688f
+                    val ly = 512f
+                    n = spawnFloodNest(lx, ly)
+                    nestPos = lx to ly
+                    corruptionPatches.add(CorruptionPatch(lx, ly, 240f, 0.85f, 900 + nextEntityId))
+                    logEvent("BREACH", "${actor.kind.label} established a Flood Nest on ${t.name}!", isFlood = true, isAlert = true)
                 }
+                spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 45f, n.y + 45f)
+                spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 25f, n.y + 65f)
             }
         } else if (actor.kind == SpaceActorKind.CIVILIAN_CONVOY) {
             supply += 85f
@@ -1429,9 +1697,22 @@ class GameSimulation(
                 logEvent("ORBITAL", "Fleet assault support struck surface Flood on ${t.name}!", isAlert = true)
                 addSpaceAlert(t.id, "Orbital strike hit ${t.name} surface Flood!", isFlood = false)
             } else {
-                t.floodBodies = (t.floodBodies - actor.strikePower).coerceAtLeast(0)
-                if (t.floodBodies == 0 && t.floodNests > 0) {
-                    t.floodNests = (t.floodNests - 1).coerceAtLeast(0)
+                val remoteState = sectorStates[t.id]
+                if (remoteState != null) {
+                    val targets = remoteState.entities.filter { it.isFloodBody }.take(actor.strikePower)
+                    targets.forEach { it.alive = false }
+                    remoteState.entities.removeAll { !it.alive }
+                    if (remoteState.entities.none { it.isFloodBody }) {
+                        remoteState.entities.filter { it.isFloodNest }.forEach { it.alive = false }
+                        remoteState.entities.removeAll { !it.alive }
+                    }
+                    t.floodBodies = remoteState.entities.count { it.isFloodBody }
+                    t.floodNests = remoteState.entities.count { it.isFloodNest }
+                } else {
+                    t.floodBodies = (t.floodBodies - actor.strikePower).coerceAtLeast(0)
+                    if (t.floodBodies == 0 && t.floodNests > 0) {
+                        t.floodNests = (t.floodNests - 1).coerceAtLeast(0)
+                    }
                 }
                 if (t.floodBodies == 0 && t.floodNests == 0) {
                     t.infestationPercent = 0
@@ -1440,7 +1721,7 @@ class GameSimulation(
                     t.alertText = null
                     addSpaceAlert(t.id, "${t.name} PURGED by UNSC fleet strike!", isFlood = false)
                 } else {
-                    t.infestationPercent = (t.infestationPercent - 25).coerceAtLeast(10)
+                    t.infestationPercent = (t.infestationPercent - 25).coerceAtLeast(0)
                     addSpaceAlert(t.id, "Orbital strike on ${t.name}: ${t.floodBodies} bodies / ${t.floodNests} nest left", isFlood = false)
                 }
             }
@@ -1690,12 +1971,35 @@ class GameSimulation(
         if (dt <= 0f) return
         simTimeSec += dt
         if (orbitalSupportCooldownSec > 0f) orbitalSupportCooldownSec = max(0f, orbitalSupportCooldownSec - dt)
+        if (cityHelpAlertCooldownSec > 0f) cityHelpAlertCooldownSec = max(0f, cityHelpAlertCooldownSec - dt)
 
         tracers.forEach { it.ttl -= dt }
         tracers.removeAll { it.ttl <= 0f }
         bursts.forEach { it.ttl -= dt }
         bursts.removeAll { it.ttl <= 0f }
 
+        tickEntitiesPass(dt)
+        entities.removeAll { !it.alive }
+        syncActiveLocationStats()
+
+        // Bug 41: Run Ring's real autonomous Flood & passive outpost ecosystem in the background while player is elsewhere
+        if (activeLocationId != SpaceCatalog.ID_RING) {
+            val ringState = sectorStates[SpaceCatalog.ID_RING]
+            val ringLoc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING }
+            if (ringState != null && ringLoc != null && ringState.entities.any { it.isFloodBody || it.isFloodNest }) {
+                runInSectorState(ringState, suppressLogs = !ringLoc.floodDiscovered, background = true) {
+                    tickEntitiesPass(dt)
+                    entities.removeAll { !it.alive }
+                }
+                syncRingLocationStats()
+            }
+        }
+
+        tickSpaceActors(dt)
+        evaluateEndConditions()
+    }
+
+    private fun tickEntitiesPass(dt: Float) {
         val staffCounts = computeStaffCounts()
         val (_, _, powerEff) = computePowerStats()
 
@@ -1713,11 +2017,6 @@ class GameSimulation(
                 Faction.PASSIVE -> tickPassiveEntity(e, dt)
             }
         }
-
-        entities.removeAll { !it.alive }
-        tickSpaceActors(dt)
-        syncActiveLocationStats()
-        evaluateEndConditions()
     }
 
     private fun tickUnscEntity(e: SimEntity, dt: Float, staffCount: Int, powerEff: Float) {
@@ -1853,13 +2152,76 @@ class GameSimulation(
     }
 
     private fun tickPassiveEntity(e: SimEntity, dt: Float) {
-        // Gentle local civilian patrol around colony buildings — stays passive, zero Flood triggers
-        if (e.kind == EntityKind.CIVILIAN && e.orderType == OrderType.PATROL) {
-            val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
-            val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
-            if (moveTowards(e, px, py, PlaceholderTuning.SPEED_CIVILIAN * 0.35f, dt)) {
-                e.patrolForward = !e.patrolForward
+        if (e.kind != EntityKind.CIVILIAN) return
+
+        // Bug 41: Passive military militia patrols city, reacts to Flood, defends civilians/buildings & calls HELP!
+        if (e.spriteId == UnitSpriteId.CIV_MILITIA) {
+            val threat = findNearestFlood(e, PlaceholderTuning.MILITIA_DETECT_RANGE)
+            if (threat != null) {
+                if (!isBackgroundTick) {
+                    cityHelpAlertActive = true
+                    if (cityHelpAlertCooldownSec <= 0f) {
+                        cityHelpAlertCooldownSec = PlaceholderTuning.MILITIA_HELP_COOLDOWN_SEC
+                        logEvent("HELP", "Passive colony militia under Flood attack — requesting UNSC help!", isFlood = true, isAlert = true)
+                        addSpaceAlert(activeLocationId, "Colony distress call: Flood attacking civilians!", isFlood = true)
+                    }
+                }
+                val dist = ArenaMath.distance(e.x, e.y, threat.x, threat.y)
+                if (dist <= PlaceholderTuning.MILITIA_RANGE) {
+                    faceEntity(e, threat, dt)
+                    tryFireAt(e, threat, PlaceholderTuning.MILITIA_DAMAGE, PlaceholderTuning.MILITIA_FIRE_INTERVAL, 0xFFB8E2F8L)
+                } else {
+                    moveTowards(e, threat.x, threat.y, PlaceholderTuning.SPEED_CIVILIAN * 0.85f, dt)
+                }
+                return
             }
+            if (e.orderType == OrderType.PATROL) {
+                val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+                val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+                if (moveTowards(e, px, py, PlaceholderTuning.SPEED_CIVILIAN * 0.55f, dt)) {
+                    e.patrolForward = !e.patrolForward
+                }
+            }
+            return
+        }
+
+        // Bug 41: Passive civilians flee Flood; otherwise travel between city buildings & vehicles!
+        val danger = findNearestFlood(e, PlaceholderTuning.CIVILIAN_FLEE_RANGE)
+        if (danger != null) {
+            e.isFleeing = true
+            val dx = ArenaMath.delta(danger.x, e.x)
+            val dy = ArenaMath.delta(danger.y, e.y)
+            val dist = hypot(dx, dy).coerceAtLeast(1f)
+            val fleeX = ArenaMath.clampAxis(e.x + (dx / dist) * 180f, worldWidth, e.radius + 12f)
+            val fleeY = ArenaMath.clampAxis(e.y + (dy / dist) * 180f, worldHeight, e.radius + 12f)
+            moveTowards(e, fleeX, fleeY, PlaceholderTuning.SPEED_CIVILIAN * 1.05f, dt)
+            return
+        }
+        e.isFleeing = false
+
+        when (e.orderType) {
+            OrderType.WORK -> {
+                val stops = entities.filter {
+                    it.alive && it.faction == Faction.PASSIVE &&
+                        (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE)
+                }
+                if (stops.isNotEmpty()) {
+                    val dest = stops[e.patrolWaypointIndex % stops.size]
+                    if (moveTowards(e, dest.x, dest.y, PlaceholderTuning.SPEED_CIVILIAN * 0.42f, dt) ||
+                        ArenaMath.distance(e.x, e.y, dest.x, dest.y) <= dest.radius + 22f
+                    ) {
+                        e.patrolWaypointIndex = (e.patrolWaypointIndex + 1) % stops.size
+                    }
+                }
+            }
+            OrderType.PATROL -> {
+                val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
+                val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
+                if (moveTowards(e, px, py, PlaceholderTuning.SPEED_CIVILIAN * 0.35f, dt)) {
+                    e.patrolForward = !e.patrolForward
+                }
+            }
+            else -> Unit
         }
     }
 
@@ -2000,11 +2362,16 @@ class GameSimulation(
             .minByOrNull { ArenaMath.distance(e.x, e.y, it.x, it.y) }
             ?.takeIf { ArenaMath.distance(e.x, e.y, it.x, it.y) <= it.radius + e.radius + 14f }
 
+        val seekRange = if (isBackgroundTick || activeLocationId == SpaceCatalog.ID_RING) {
+            PlaceholderTuning.FLOOD_HUNT_RANGE
+        } else {
+            PlaceholderTuning.FLOOD_AGGRO_RANGE
+        }
         val target = nearWall
             ?: findTargetEntity(e.targetEntityId)?.takeIf { it.faction != Faction.FLOOD }
-            ?: findNearestTargetForFlood(e, PlaceholderTuning.FLOOD_AGGRO_RANGE)
+            ?: findNearestTargetForFlood(e, seekRange)
         if (target == null) {
-            // Local Nest-perimeter patrol ONLY (no idle spread, no Mass gain, no timer waves!)
+            // Local Nest-perimeter patrol ONLY (zero idle spread, zero Mass gain, zero timer waves!)
             if (e.orderType == OrderType.PATROL) {
                 val px = if (e.patrolForward) e.targetX else e.patrolAnchorX
                 val py = if (e.patrolForward) e.targetY else e.patrolAnchorY
@@ -2119,6 +2486,11 @@ class GameSimulation(
             if (target.kind == EntityKind.CIVILIAN || target.kind == EntityKind.MARINE_SQUAD || target.kind == EntityKind.UNSC_COMBAT_UNIT) {
                 spawnFloodUnit(EntityKind.FLOOD_COMBAT, target.x, target.y)
                 logEvent("CONVERT", "${target.displayName} converted into Combat Form!", isFlood = true, isAlert = true)
+            }
+            if (target.kind == EntityKind.PASSIVE_BUILDING || target.kind == EntityKind.PASSIVE_VEHICLE ||
+                (target.kind == EntityKind.CIVILIAN && target.faction == Faction.PASSIVE)
+            ) {
+                consumedPassiveAssets++
             }
             addFloodMassFromEvent(consumeMass, "CONSUME")
         }
@@ -2260,21 +2632,44 @@ class GameSimulation(
         val infSum = entities
             .filter { it.alive && (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE) }
             .sumOf { if (it.isInfestedConversion) 1.0 else it.infestationProgress.toDouble() }
-        loc.infestationPercent = ((infSum / totalInitialPassives) * 100.0).toInt().coerceIn(0, 100)
+        // Infestation % reflects ACTUAL Flood consumption/infestation progress only (never claiming or timers!)
+        loc.infestationPercent = (((infSum + consumedPassiveAssets) / totalInitialPassives.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100)
+        loc.ringFloodMass = floodMass
         loc.owner = when {
             localBodies == 0 && localNests == 0 -> LocationOwner.UNSC
-            loc.infestationPercent >= 100 || (!loc.hasPlayerBase && localBodies > 0) -> LocationOwner.FLOOD_HELD
-            else -> LocationOwner.CONTESTED
+            loc.infestationPercent >= 100 || (!loc.hasPlayerBase && localBodies > 0 && loc.floodDiscovered) -> LocationOwner.FLOOD_HELD
+            loc.floodDiscovered -> LocationOwner.CONTESTED
+            else -> LocationOwner.PASSIVE
+        }
+    }
+
+    private fun syncRingLocationStats() {
+        val ringState = sectorStates[SpaceCatalog.ID_RING] ?: return
+        val loc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING } ?: return
+        val localBodies = ringState.entities.count { it.isFloodBody }
+        val localNests = ringState.entities.count { it.isFloodNest }
+        loc.floodBodies = localBodies
+        loc.floodNests = localNests
+        loc.passiveCivilians = ringState.entities.count { it.alive && it.kind == EntityKind.CIVILIAN }
+        loc.ringFloodMass = ringState.floodMass
+        val infSum = ringState.entities
+            .filter { it.alive && (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE) }
+            .sumOf { if (it.isInfestedConversion) 1.0 else it.infestationProgress.toDouble() }
+        loc.infestationPercent = (((infSum + ringState.consumedPassiveAssets) / ringState.totalInitialPassives.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100)
+        loc.owner = when {
+            localBodies == 0 && localNests == 0 -> LocationOwner.UNSC
+            loc.infestationPercent >= 100 -> LocationOwner.FLOOD_HELD
+            loc.floodDiscovered -> LocationOwner.CONTESTED
+            else -> LocationOwner.PASSIVE
         }
     }
 
     private fun evaluateEndConditions() {
+        val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
         val totalBodies = strategicLocations.sumOf { it.floodBodies } +
-            entities.count { it.isFloodBody } -
-            (strategicLocations.firstOrNull { it.id == activeLocationId }?.floodBodies ?: 0)
+            entities.count { it.isFloodBody } - (activeLoc?.floodBodies ?: 0)
         val totalNests = strategicLocations.sumOf { it.floodNests } +
-            entities.count { it.isFloodNest } -
-            (strategicLocations.firstOrNull { it.id == activeLocationId }?.floodNests ?: 0)
+            entities.count { it.isFloodNest } - (activeLoc?.floodNests ?: 0)
         val rebuild = hasRebuildPath()
 
         if (totalBodies <= 0 && totalNests <= 0) {
@@ -2287,14 +2682,23 @@ class GameSimulation(
     }
 
     fun hasRebuildPath(): Boolean {
-        val buildings = entities.count { it.isAnyPlayerBuilding && it.buildingType != BuildingType.WALL }
-        val civilians = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
-        val army = entities.count { it.isCombatPlayerUnit }
-        val vehicles = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.PASSIVE_VEHICLE }
+        val localRebuild = sectorHasRebuildPath(entities)
+        if (localRebuild) return true
+        return sectorStates.any { (locId, st) ->
+            locId != activeLocationId && sectorHasRebuildPath(st.entities)
+        }
+    }
+
+    private fun sectorHasRebuildPath(list: List<SimEntity>): Boolean {
+        val buildings = list.count { it.isAnyPlayerBuilding && it.buildingType != BuildingType.WALL }
+        val civilians = list.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
+        val army = list.count { it.isCombatPlayerUnit }
+        val vehicles = list.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.PASSIVE_VEHICLE }
         return buildings > 0 || civilians > 0 || (army > 0 && vehicles > 0)
     }
 
     fun logEvent(tag: String, message: String, isFlood: Boolean = false, isAlert: Boolean = false) {
+        if (suppressHiddenLogs) return
         eventLog.add(0, SimEventLog(nextEventId++, simTimeSec, tag, message, isFlood, isAlert))
         if (eventLog.size > 30) eventLog.removeAt(eventLog.lastIndex)
     }
@@ -2315,7 +2719,7 @@ class GameSimulation(
         val infestationProgressSum = entities
             .filter { it.alive && (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE) }
             .sumOf { if (it.isInfestedConversion) 1.0 else it.infestationProgress.toDouble() }
-        val infestPct = ((infestationProgressSum / totalInitialPassives) * 100.0).toInt().coerceIn(0, 100)
+        val infestPct = (((infestationProgressSum + consumedPassiveAssets) / totalInitialPassives.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100)
         val rebuild = hasRebuildPath()
 
         val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
@@ -2362,13 +2766,18 @@ class GameSimulation(
         }
 
         val objectiveAlert = when {
+            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging Flood!"
             infested > 0 -> "Flood biomass spreading ($infested infested)"
-            floodStage.ordinal >= FloodStage.HIVE.ordinal -> "Stage: ${floodStage.label} — Pure Forms active!"
-            spaceActors.any { it.faction == Faction.FLOOD } -> "Incoming Flood spore pod detected!"
+            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Detected incoming Flood pod!"
             floodNests > 0 -> "Nest active — do NOT send lone Marines"
-            globalNests > 0 -> "Sector clear · Strike ${strategicLocations.count { it.owner == LocationOwner.FLOOD_HELD }} Flood orbit site(s)"
-            else -> null
+            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "Flood discovered on Ring — intercept/assault!"
+            else -> "Sector clear · Scout Space & Ring with Fleet"
         }
+
+        val ringLoc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING }
+        val ringState = sectorStates[SpaceCatalog.ID_RING]
+        val anyFloodDiscovered = strategicLocations.any { it.floodDiscovered && (it.floodBodies > 0 || it.floodNests > 0) } ||
+            entities.any { it.isFloodBody || it.isFloodNest }
 
         entities.firstOrNull { it.isFloodNest }?.let { nestPos = it.x to it.y }
         entities.firstOrNull { it.alive && it.buildingType == BuildingType.HQ }?.let { hqPos = it.x to it.y }
@@ -2389,6 +2798,7 @@ class GameSimulation(
             else -> "${selectedSpace.size} ships selected"
         }
 
+        val detectedFloodActors = spaceActors.count { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer }
         val spaceSnap = SpaceSimSnapshot(
             worldWidth = SpaceCatalog.SPACE_WIDTH,
             worldHeight = SpaceCatalog.SPACE_HEIGHT,
@@ -2405,11 +2815,11 @@ class GameSimulation(
             canControlSpace = playerSpaceVehicles > 0, // LOCKED: fleet required to control space units
             fleetSpriteIds = fleetSpriteIds.toList(),
             fleetCargoPreview = fleetCargoPreview,
-            floodHeldCount = strategicLocations.count { it.owner == LocationOwner.FLOOD_HELD },
+            floodHeldCount = strategicLocations.count { it.owner == LocationOwner.FLOOD_HELD && it.floodDiscovered },
             unscHeldCount = strategicLocations.count { it.owner == LocationOwner.UNSC },
             globalInfestationPercent = globalInfestPct,
             infestationThird = infestThird,
-            spaceBattleActive = spaceTracers.isNotEmpty() || (spaceActors.any { it.faction == Faction.FLOOD } && spaceActors.any { it.faction == Faction.UNSC }),
+            spaceBattleActive = spaceTracers.isNotEmpty() || (detectedFloodActors > 0 && spaceActors.any { it.faction == Faction.UNSC }),
             selectedSpaceCount = selectedSpace.size,
             selectedSpaceSummary = selectedSpaceSummary,
             selectedSpaceActorId = primarySpace?.id,
@@ -2417,6 +2827,8 @@ class GameSimulation(
             selectedSpaceHpRatio = primarySpace?.let { (it.hp / it.maxHp.coerceAtLeast(1f)).coerceIn(0f, 1f) } ?: 0f,
             group1Count = spaceActors.count { it.alive && it.faction == Faction.UNSC && it.controlGroup == 1 },
             group2Count = spaceActors.count { it.alive && it.faction == Faction.UNSC && it.controlGroup == 2 },
+            floodDiscovered = anyFloodDiscovered,
+            detectedFloodSpaceActors = detectedFloodActors,
         )
 
         return SimSnapshot(
@@ -2475,6 +2887,11 @@ class GameSimulation(
             group2Count = entities.count { it.isMovablePlayerUnit && it.controlGroup == 2 },
             orbitalSupportReady = playerSpaceVehicles > 0 && orbitalSupportCooldownSec <= 0f,
             orbitalSupportCooldownSec = orbitalSupportCooldownSec,
+            passiveMilitiaCount = entities.count { it.alive && it.faction == Faction.PASSIVE && it.spriteId == UnitSpriteId.CIV_MILITIA },
+            cityHelpAlertActive = cityHelpAlertActive,
+            floodDiscovered = anyFloodDiscovered,
+            ringFloodMass = if (activeLocationId == SpaceCatalog.ID_RING) floodMass else (ringState?.floodMass ?: ringLoc?.ringFloodMass ?: 0),
+            ringFloodStage = if (activeLocationId == SpaceCatalog.ID_RING) floodStage else (ringState?.floodStage ?: FloodStage.FERAL),
         )
     }
 }

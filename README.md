@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.11` (`versionName = "1.0.11"`, `versionCode = 1011`)
+**Current Version:** `Build 1.0.12` (`versionName = "1.0.12"`, `versionCode = 1012`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -32,6 +32,7 @@ Planet and Space share unified RTS controls; only the layer and unit types diffe
 
 ## Locked Rules Summary
 - **Map Wrap Rule:** Planet/Ring surfaces are **non-wrapping Box Arenas** with visible boundaries. Only the 4-destination Space layer wraps.
+- **Start State (Bug 41):** Player starts on a clean **Jungle Planet** (HQ/Mine/Reactor, idle Marines, working civilians, Escort+Transport in orbit, passive colony with civilians & military patrol — **0 Flood**). Flood starts **hidden & autonomous on the Ring** (grows only by consumption, launches Space pods when Mass/stage threshold [PH] hits; alerts only after relay/fleet/scouting detection).
 - **Flood Progression:** Starting `floodMass` is **0**. **No idle wave timers** and **no idle Flood Mass gain** — waves launch strictly from consumption and successful Flood attacks.
 - **Pure Forms:** Zero Pure Forms at start; unlocked only after Hive/Coordinated Mass escalation.
 - **Sprites:** 54 original locked silhouettes + 9 buildable UNSC base structures (63 total), displayed uncropped with crisp nearest-neighbor pixel rendering.
@@ -58,6 +59,6 @@ Run from the repository root:
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.11 + Bugs 21,24,34,8
+   Build 1.0.12 + Bug 41
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

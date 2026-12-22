@@ -275,7 +275,7 @@ fun SpaceMapCanvas(
                     }
                     else -> Unit
                 }
-            } else if (actor.faction == Faction.FLOOD && !actor.isPersistentShip) {
+            } else if (actor.faction == Faction.FLOOD && actor.detectedByPlayer && !actor.isPersistentShip) {
                 val p2 = Offset(p1.x + vp.deltaScreenX(actor.x, actor.targetX), p1.y + vp.deltaScreenY(actor.y, actor.targetY))
                 drawLine(Color(0x777BE83A), p1, p2, strokeWidth = 1.6f, pathEffect = dashSeam)
             }
@@ -311,6 +311,7 @@ fun SpaceMapCanvas(
                 topLeft = Offset(pos.x - measured.size.width * 0.5f, labelY),
             )
             val statusStr = when {
+                !loc.floodDiscovered -> "UNSCANNED · SCOUT SECTOR"
                 loc.owner == LocationOwner.FLOOD_HELD -> "FLOOD WORLD 100%"
                 loc.infestationPercent > 0 -> "${loc.owner.label.uppercase()} · ${loc.infestationPercent}% INF"
                 else -> "${loc.owner.label.uppercase()} · DEF ${loc.orbitalDefenseHp.toInt()}"
@@ -319,6 +320,7 @@ fun SpaceMapCanvas(
                 text = statusStr,
                 style = TextStyle(
                     color = when {
+                        !loc.floodDiscovered -> Color(0xFF9BB0B8)
                         loc.owner == LocationOwner.FLOOD_HELD -> Color(0xFFE05246)
                         loc.infestationPercent > 0 -> Color(0xFF9BFF5A)
                         else -> Color(0xFF9BB0B8)
@@ -352,9 +354,10 @@ fun SpaceMapCanvas(
             )
         }
 
-        // Draw controllable ships & Flood Space actors with crisp pixel sprites, selection rings & HP bars
+        // Draw controllable ships & detected Flood Space actors with crisp pixel sprites, selection rings & HP bars
         for (actor in space.actors) {
             if (!actor.alive) continue
+            if (actor.faction == Faction.FLOOD && !actor.detectedByPlayer) continue
             val pos = toScreen(actor.x, actor.y)
             val heading = actor.angleDeg
 
@@ -485,8 +488,8 @@ private fun DrawScope.drawStrategicLocation(
         drawLine(hiCol.copy(alpha = 0.30f), Offset(pos.x - r * 0.45f, pos.y - r * 0.35f), Offset(pos.x + r * 0.35f, pos.y + r * 0.22f), strokeWidth = 3f)
     }
 
-    // Biomass corruption blotches scale proportionally to infestation %
-    if (loc.infestationPercent > 0) {
+    // Biomass corruption blotches scale proportionally to infestation % (hidden until sector discovered!)
+    if (loc.floodDiscovered && loc.infestationPercent > 0) {
         val ratio = loc.infestationPercent / 100f
         repeat((2 + ratio * 7).toInt()) { idx ->
             val a = idx * 1.15f

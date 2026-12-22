@@ -157,9 +157,9 @@ fun HowToPlayScreen(
             }
             item {
                 GuideCard("INFESTATION METRICS EXPLAINED", FloodToxic, listOf(
-                    "GLOBAL % (GLB): Average infestation across all 4 worlds (e.g. Frozen 0% + Desert 0% + Jungle 0% + Ring 28% = 7% Global at start).",
-                    "LOCAL % (LOC): Converted/infested passive buildings & vehicles inside the currently viewed sector only (Jungle starts 0%).",
-                    "WORLD % (Space card): Infestation of the selected destination in Space (Ring starts 28% — NOT consumed).",
+                    "GLOBAL % (GLB): Average infestation across all 4 worlds (starts 0% before Flood consumes passives; rises strictly from real consumption/infestation).",
+                    "LOCAL % (LOC): Converted/infested/consumed passive assets inside the currently viewed sector only (Jungle starts 0%).",
+                    "WORLD % (Space card): Infestation of the selected destination in Space (hidden/unscanned worlds stay masked until scouted or detected).",
                     "FLOOD MASS: Earned strictly from consumption & successful Flood attacks. Launches a wave at 30/30 — never advances from time.",
                     "STAGE THIRD: Global escalation tier driven by Global %: 0–33% Feral · 34–66% Hive / Pods · 67–100% Flood Planet.",
                 ))

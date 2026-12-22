@@ -141,7 +141,7 @@ class Build109BugfixTest {
 
         // Orbital Support strikes planet Flood & triggers cooldown
         assertTrue(sim.snapshot().orbitalSupportReady)
-        val targetFlood = sim.entities.first { it.isFloodBody }
+        val targetFlood = sim.spawnFloodUnit(EntityKind.FLOOD_INFECTION, sim.hqPos.first + 200f, sim.hqPos.second - 200f)
         val hpBefore = targetFlood.hp
         assertTrue(sim.orderOrbitalSupportAt(targetFlood.x, targetFlood.y))
         assertFalse("Orbital support should enter cooldown after firing", sim.snapshot().orbitalSupportReady)
@@ -155,22 +155,22 @@ class Build109BugfixTest {
 
         val m1 = sim.entities.first { it.kind == EntityKind.MARINE_SQUAD }
         val civ = sim.entities.first { it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
-        val passiveCiv = sim.entities.first { it.faction == Faction.PASSIVE && it.kind == EntityKind.CIVILIAN }
-        val floodGuard = sim.entities.first { it.kind == EntityKind.FLOOD_INFECTION }
+        val passiveCiv = sim.entities.first { it.faction == Faction.PASSIVE && it.kind == EntityKind.CIVILIAN && it.spriteId != com.example.game.sprites.UnitSpriteId.CIV_MILITIA }
+        val passiveMilitia = sim.entities.first { it.faction == Faction.PASSIVE && it.spriteId == com.example.game.sprites.UnitSpriteId.CIV_MILITIA }
         val ship = sim.spaceActors.first { it.faction == Faction.UNSC && it.kind == SpaceActorKind.UNSC_TRANSPORT }
 
         val m0 = m1.x to m1.y
         val c0 = civ.x to civ.y
         val p0 = passiveCiv.x to passiveCiv.y
-        val f0 = floodGuard.x to floodGuard.y
+        val pm0 = passiveMilitia.x to passiveMilitia.y
         val s0 = ship.x to ship.y
 
-        repeat(100) { sim.tick(0.05f) } // 5 seconds autonomous play
+        repeat(60) { sim.tick(0.05f) } // 3 seconds autonomous play (before Ring scouts reach outpost)
 
-        assertTrue("Starting Marine should patrol autonomously", m1.x != m0.first || m1.y != m0.second)
+        assertEquals("Bug 41: Starting Marines remain IDLE unless ordered", m0, m1.x to m1.y)
         assertTrue("Staffed UNSC civilian should pace autonomously", civ.x != c0.first || civ.y != c0.second)
-        assertTrue("Passive colony civilian should patrol locally", passiveCiv.x != p0.first || passiveCiv.y != p0.second)
-        assertTrue("Flood Nest guard should patrol locally", floodGuard.x != f0.first || floodGuard.y != f0.second)
+        assertTrue("Passive colony civilian should travel between buildings/vehicles", passiveCiv.x != p0.first || passiveCiv.y != p0.second)
+        assertTrue("Passive city militia should patrol perimeter", passiveMilitia.x != pm0.first || passiveMilitia.y != pm0.second)
         assertTrue("Space transport should patrol Jungle orbit", ship.x != s0.first || ship.y != s0.second)
 
         // LOCKED rule preserved: zero idle Flood Mass or timer waves!

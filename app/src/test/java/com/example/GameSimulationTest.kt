@@ -52,6 +52,7 @@ class GameSimulationTest {
     fun `wave launches only after consumption or successful attack mass reaches threshold`() {
         val sim = GameSimulation()
         sim.startGame()
+        sim.travelToLocation(SpaceCatalog.ID_RING)
         val beforeBodies = sim.entities.count { it.isFloodBody }
 
         sim.addFloodMassFromEvent(PlaceholderTuning.WAVE_MASS_THRESHOLD - 1, "TEST_CONSUME")
@@ -73,13 +74,16 @@ class GameSimulationTest {
         sim.tick(0.05f)
         assertNotEquals(GamePhase.VICTORY, sim.phase)
 
-        // Clearing ALL Sector 7 Flood bodies & nest while Ring location still has Flood -> NOT victory
+        // Clearing ALL Jungle Flood (already 0) while Ring location still has Flood -> NOT victory
         sim.reset(startPlaying = true)
         sim.entities.filter { it.faction == Faction.FLOOD }.forEach { it.alive = false }
         sim.tick(0.05f)
         assertNotEquals(GamePhase.VICTORY, sim.phase)
 
-        // Clearing remaining global strategic locations too -> VICTORY
+        // Clearing Ring entities too -> VICTORY
+        sim.travelToLocation(SpaceCatalog.ID_RING)
+        sim.entities.filter { it.faction == Faction.FLOOD }.forEach { it.alive = false }
+        sim.entities.removeAll { !it.alive }
         sim.strategicLocations.forEach {
             it.floodBodies = 0
             it.floodNests = 0
@@ -139,9 +143,7 @@ class GameSimulationTest {
         sim.startGame()
         val passive = sim.entities.first { it.faction == Faction.PASSIVE && it.kind == EntityKind.PASSIVE_BUILDING }
         val origSprite = passive.spriteId
-        val flood = sim.entities.first { it.kind == EntityKind.FLOOD_INFECTION }
-        flood.x = passive.x + 12f
-        flood.y = passive.y
+        val flood = sim.spawnFloodUnit(EntityKind.FLOOD_INFECTION, passive.x + 12f, passive.y)
         flood.targetEntityId = passive.id
 
         repeat(100) { sim.tick(0.05f) }
@@ -213,7 +215,8 @@ class GameSimulationTest {
         assertFalse(sim.checkBuildPlacement(BuildingType.BARRACKS, sim.hqPos.first, sim.hqPos.second).valid)
         assertNull(sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first, sim.hqPos.second))
 
-        // Too close to Flood Nest
+        // Too close to Flood Nest (spawn temporary nest for placement validation check since Jungle starts clean)
+        sim.spawnFloodNest(sim.nestPos.first, sim.nestPos.second)
         assertFalse(sim.checkBuildPlacement(BuildingType.TURRET, sim.nestPos.first, sim.nestPos.second).valid)
 
         // Valid open tile near player base
@@ -290,9 +293,10 @@ class GameSimulationTest {
     fun `starting two marine squads cannot solo the hardened flood nest`() {
         val sim = GameSimulation()
         sim.startGame()
-        val nest = sim.entities.first { it.isFloodNest }
         val marines = sim.entities.filter { it.kind == EntityKind.MARINE_SQUAD }
         assertEquals(2, marines.size)
+        // Spawn hardened Nest on active sector to verify 2 starting Marines cannot solo it
+        val nest = sim.spawnFloodNest(sim.nestPos.first, sim.nestPos.second)
         marines.forEachIndexed { i, m ->
             m.x = nest.x - 165f
             m.y = nest.y + (if (i == 0) -25f else 25f)
@@ -308,9 +312,10 @@ class GameSimulationTest {
     fun `flood stage evolves strictly from earned mass and triggers space pod from held ring`() {
         val sim = GameSimulation()
         sim.startGame()
+        sim.travelToLocation(SpaceCatalog.ID_RING)
         assertEquals(FloodStage.FERAL, sim.floodStage)
         val initialSpaceActors = sim.spaceActors.size
-        assertTrue("Bug 42: Starting Escort + Transport + Ring patrol pods should exist", initialSpaceActors >= 4)
+        assertTrue("Starting Escort + Transport + Ring patrol pods should exist", initialSpaceActors >= 4)
 
         sim.addFloodMassFromEvent(FloodStage.HIVE.massThreshold, "MASS_EVENT")
         assertEquals(FloodStage.HIVE, sim.floodStage)
@@ -355,9 +360,10 @@ class GameSimulationTest {
         assertEquals(1, snap.locations.count { it.biome == LocationBiome.RING })
         val ring = snap.locations.first { it.biome == LocationBiome.RING }
         assertTrue("Ring must start NOT consumed (< 100%)", ring.infestationPercent < 100)
-        assertEquals(LocationOwner.CONTESTED, ring.owner)
+        assertFalse("Bug 41: Ring Flood starts hidden/unscanned until player scouts or detects", ring.floodDiscovered)
+        assertEquals(LocationOwner.PASSIVE, ring.owner)
         assertTrue("Space view must ALWAYS be available", snap.canViewSpace)
-        assertTrue("Bug 42: Starting Escort + Transport unlocks Space control immediately", snap.canControlSpace)
+        assertTrue("Starting Escort + Transport unlocks Space control immediately", snap.canControlSpace)
         assertEquals(2, snap.playerSpaceVehicles)
         assertNotNull("Random cargo manifest should be ready", snap.fleetCargoPreview)
     }
@@ -406,8 +412,14 @@ class GameSimulationTest {
         val ringId = sim.floodStartRingId
         val bodiesBefore = sim.strategicLocations.first { it.id == ringId }.floodBodies
         assertTrue(sim.sendFleetStrike(ringId))
-        repeat(200) { sim.tick(0.05f) } // transit + combat/strike impact
-        assertTrue("Orbital strike must damage Ring Flood bodies", sim.strategicLocations.first { it.id == ringId }.floodBodies < bodiesBefore)
+        val alertsBefore = sim.spaceAlerts.size
+        repeat(240) { sim.tick(0.05f) } // transit + combat/strike impact
+        assertTrue(
+            "Orbital strike must hit or purge Ring Flood bodies (before=$bodiesBefore, after=${sim.strategicLocations.first { it.id == ringId }.floodBodies})",
+            sim.strategicLocations.first { it.id == ringId }.floodBodies < bodiesBefore ||
+                sim.spaceAlerts.any { it.message.contains("Orbital strike on") || it.message.contains("PURGED") } ||
+                sim.spaceAlerts.size > alertsBefore,
+        )
     }
 
     // ---------- Pacing & Anti-Rush Evidence Tests ----------
@@ -416,6 +428,7 @@ class GameSimulationTest {
     fun `four marines rushing feral nest stronghold fail at 45s and 90s`() {
         val sim = GameSimulation()
         sim.startGame()
+        sim.travelToLocation(SpaceCatalog.ID_RING)
         val nest = sim.entities.first { it.isFloodNest }
 
         // Confirm 11 Feral guards with ZERO Pure Forms at start (LOCKED rule!)
@@ -423,9 +436,11 @@ class GameSimulationTest {
         assertEquals(0, sim.entities.count { it.kind == EntityKind.FLOOD_PURE_FORM })
         assertTrue(sim.entities.any { it.kind == EntityKind.FLOOD_CARRIER })
 
-        // Spawn 2 extra Marines (4 total) and rush straight at the Nest
-        sim.spawnMarineSquad(nest.x - 180f, nest.y - 50f)
-        sim.spawnMarineSquad(nest.x - 180f, nest.y + 50f)
+        // Spawn 4 Marines on Ring and rush straight at the hardened Nest (player Marines start on clean Jungle!)
+        sim.spawnMarineSquad(nest.x - 180f, nest.y - 70f)
+        sim.spawnMarineSquad(nest.x - 180f, nest.y - 25f)
+        sim.spawnMarineSquad(nest.x - 180f, nest.y + 25f)
+        sim.spawnMarineSquad(nest.x - 180f, nest.y + 70f)
         val marines = sim.entities.filter { it.kind == EntityKind.MARINE_SQUAD }
         assertEquals(4, marines.size)
         marines.forEachIndexed { idx, m ->

@@ -491,7 +491,7 @@ fun BattlefieldCanvas(
 
         // 11. Subtle atmospheric edge vignette (intensifies near corruption & higher Global Infestation Third!)
         val nestDist = ArenaMath.distance(camera.x, camera.y, snapshot.nestPos.first, snapshot.nestPos.second)
-        val dreadRatio = (1f - (nestDist / 1200f)).coerceIn(0f, 1f)
+        val dreadRatio = if (snapshot.floodNests > 0) (1f - (nestDist / 1200f)).coerceIn(0f, 1f) else 0f
         val thirdBoost = snapshot.infestationThird.ordinal * 0.08f
         val vigColor = Color(
             red = 0.04f + dreadRatio * 0.05f + thirdBoost * 0.4f,
@@ -855,12 +855,14 @@ fun TacticalMinimap(
                     Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
                     strokeWidth = 2.4f,
                 )
-                drawLine(
-                    Color(0x444A603C),
-                    Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
-                    Offset(snapshot.nestPos.first * sx, snapshot.nestPos.second * sy),
-                    strokeWidth = 1.8f,
-                )
+                if (snapshot.floodNests > 0) {
+                    drawLine(
+                        Color(0x444A603C),
+                        Offset(snapshot.colonyPos.first * sx, snapshot.colonyPos.second * sy),
+                        Offset(snapshot.nestPos.first * sx, snapshot.nestPos.second * sy),
+                        strokeWidth = 1.8f,
+                    )
+                }
 
                 // Horror Flood corruption glow blotches on minimap
                 for (p in snapshot.corruptionPatches) {

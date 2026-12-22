@@ -87,6 +87,10 @@ data class StrategicLocation(
     // Orbital fleet rally pin (wrapped Space coordinates)
     var rallyX: Float = WrapMath.wrap(x + 95f, SpaceCatalog.SPACE_WIDTH),
     var rallyY: Float = WrapMath.wrap(y - 60f, SpaceCatalog.SPACE_HEIGHT),
+    // Bug 41 discovery & hidden Ring background ecosystem
+    var floodDiscovered: Boolean = true,
+    var isRingHiddenSource: Boolean = false,
+    var ringFloodMass: Int = 0,
 ) {
     val canLand: Boolean
         get() = owner != LocationOwner.FLOOD_HELD || floodNests == 0
@@ -129,6 +133,8 @@ data class SpaceActor(
     val speed: Float = 88f,
     val radius: Float = 24f,
     val isPersistentShip: Boolean = false,
+    // Bug 41: hostile Flood actors start hidden until detected by relay/fleet vision/scouting Ring
+    var detectedByPlayer: Boolean = (faction != Faction.FLOOD),
 )
 
 data class SpaceTracerEffect(
@@ -198,6 +204,8 @@ data class SpaceSimSnapshot(
     val selectedSpaceHpRatio: Float = 0f,
     val group1Count: Int = 0,
     val group2Count: Int = 0,
+    val floodDiscovered: Boolean = false,
+    val detectedFloodSpaceActors: Int = 0,
 )
 
 object SpaceCatalog {
@@ -250,38 +258,42 @@ object SpaceCatalog {
                 biome = LocationBiome.JUNGLE,
                 x = 600f,
                 y = 820f,
-                owner = LocationOwner.CONTESTED,
+                owner = LocationOwner.UNSC,
                 infestationPercent = 0,
                 passiveCivilians = 16,
-                floodBodies = 11,
-                floodNests = 1,
+                floodBodies = 0,
+                floodNests = 0,
                 hasPlayerBase = true,
-                hasAlert = true,
-                alertText = "Surface Flood Nest active — contain biomass!",
+                hasAlert = false,
+                alertText = null,
                 isStartingSector = true,
                 orbitalDefenseHp = 260f,
                 orbitalDefenseMaxHp = 320f,
                 maxBaseLabel = "Max Base + Colony Hub [PH]",
-                tradeoffNote = "Rich colony salvage · Dense spore cover",
+                tradeoffNote = "Rich colony salvage · Dense jungle canopy",
+                floodDiscovered = true,
             ),
-            // Ring starts CONTESTED / NOT consumed (LOCKED rule!)
+            // Ring starts hidden/growing with Flood (NOT consumed, NOT pre-alerted until scouted/detected!)
             StrategicLocation(
                 id = ID_RING,
                 name = "Ring Installation",
                 biome = LocationBiome.RING,
                 x = 1180f,
                 y = 220f,
-                owner = LocationOwner.CONTESTED,
-                infestationPercent = 28,
+                owner = LocationOwner.PASSIVE,
+                infestationPercent = 0,
                 passiveCivilians = 8,
-                floodBodies = 8,
-                floodNests = 1,
+                floodBodies = 0,
+                floodNests = 0,
                 orbitalDefenseHp = 140f,
                 orbitalDefenseMaxHp = 320f,
-                hasAlert = true,
-                alertText = "Outbreak spotted — Ring NOT yet consumed!",
+                hasAlert = false,
+                alertText = null,
                 maxBaseLabel = "Max Base + Orbital Dock [PH]",
-                tradeoffNote = "High strategic reach · Heavy Flood risk",
+                tradeoffNote = "High strategic reach · Unscanned sector [PH]",
+                floodDiscovered = false,
+                isRingHiddenSource = true,
+                ringFloodMass = 0,
             ),
         )
         return locations to ID_RING

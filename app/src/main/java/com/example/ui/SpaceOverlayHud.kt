@@ -279,17 +279,25 @@ fun SpaceOverlayHud(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Text(
-                                text = "World Inf ${selected.infestationPercent}% (Global ${space.globalInfestationPercent}%) · Bodies ${selected.floodBodies} · Nests ${selected.floodNests}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurface,
-                            )
-                            LinearProgressIndicator(
-                                progress = { (selected.infestationPercent / 100f).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(4.dp),
-                                color = FloodToxic,
-                                trackColor = PanelDark,
-                            )
+                            if (!selected.floodDiscovered) {
+                                Text(
+                                    text = "Telemetry: UNSCANNED — Scout with Fleet or Travel to inspect.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    text = "World Inf ${selected.infestationPercent}% (Global ${space.globalInfestationPercent}%) · Bodies ${selected.floodBodies} · Nests ${selected.floodNests}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurface,
+                                )
+                                LinearProgressIndicator(
+                                    progress = { (selected.infestationPercent / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                                    color = FloodToxic,
+                                    trackColor = PanelDark,
+                                )
+                            }
                             val isCurrent = selected.id == space.activeLocationId
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Button(
@@ -310,7 +318,7 @@ fun SpaceOverlayHud(
                                     Icon(Icons.Filled.Flag, contentDescription = "Set orbit rally")
                                 }
                             }
-                            if (space.canControlSpace && (selected.floodBodies > 0 || selected.floodNests > 0)) {
+                            if (space.canControlSpace && selected.floodDiscovered && (selected.floodBodies > 0 || selected.floodNests > 0)) {
                                 Button(
                                     onClick = { onFleetStrike(selected.id) },
                                     colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),

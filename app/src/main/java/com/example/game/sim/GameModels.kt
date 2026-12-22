@@ -72,7 +72,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.11"
+    const val BUILD_VERSION = "Build 1.0.12"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -160,6 +160,15 @@ object PlaceholderTuning {
     const val CLAIM_TIME_SEC = 2.4f // Deliberate capture pacing so player defends claim squads
     const val INFEST_CONTACT_RATE = 0.28f // per second while actively attacked/infested by Flood
 
+    // Bug 41 autonomous world & detection radii [PH]
+    const val POD_LAUNCH_MASS_THRESHOLD = 30 // [PH] Mass earned via consumption/attack to launch a Space pod/spore
+    const val FLOOD_HUNT_RANGE = 580f // [PH] Autonomous Ring scout host-seeking range (no idle timer!)
+    const val CIVILIAN_FLEE_RANGE = 220f // [PH] Distance at which passive civilians flee Flood
+    const val MILITIA_DETECT_RANGE = 260f // [PH] Distance at which passive city military reacts & calls help
+    const val MILITIA_HELP_COOLDOWN_SEC = 18f // [PH] Cooldown between city distress alerts
+    const val RELAY_DETECT_RANGE = 320f // [PH] Orbital defense / player world Space detection radius
+    const val FLEET_VISION_RANGE = 290f // [PH] UNSC Space fleet vision radius for discovering Ring/pods
+
     // PLACEHOLDER starting economy & deliberately SLOW setup pacing (force staffing/expansion choices!)
     const val INITIAL_SUPPLY = 120f
     const val INITIAL_CREDITS = 45f
@@ -231,6 +240,8 @@ data class SimEntity(
     var patrolForward: Boolean = true,
     var escortTargetId: Int? = null,
     var controlGroup: Int? = null,
+    var patrolWaypointIndex: Int = 0,
+    var isFleeing: Boolean = false,
     var alive: Boolean = true,
 ) {
     val canPlayerSelect: Boolean
@@ -376,4 +387,10 @@ data class SimSnapshot(
     val group2Count: Int = 0,
     val orbitalSupportReady: Boolean = false,
     val orbitalSupportCooldownSec: Float = 0f,
+    // Bug 41 autonomous city & discovery telemetry
+    val passiveMilitiaCount: Int = 0,
+    val cityHelpAlertActive: Boolean = false,
+    val floodDiscovered: Boolean = false,
+    val ringFloodMass: Int = 0,
+    val ringFloodStage: FloodStage = FloodStage.FERAL,
 )

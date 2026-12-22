@@ -938,7 +938,10 @@ private fun InfestationHelpDialog(
     snapshot: com.example.game.sim.SimSnapshot,
     onDismiss: () -> Unit,
 ) {
-    val worldBreakdown = snapshot.spaceState.locations.joinToString(" · ") { "${it.name.substringBefore(" ")} ${it.infestationPercent}%" }
+    val worldBreakdown = snapshot.spaceState.locations.joinToString(" · ") {
+        val label = it.name.substringBefore(" ")
+        if (it.floodDiscovered) "$label ${it.infestationPercent}%" else "$label ?%"
+    }
     val selectedWorld = snapshot.spaceState.locations.firstOrNull { it.id == snapshot.spaceState.selectedLocationId }
     Box(
         modifier = Modifier

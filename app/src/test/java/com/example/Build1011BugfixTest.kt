@@ -25,26 +25,26 @@ class Build1011BugfixTest {
 
     @Test
     fun bug21_everyVersionLabelSyncedTo1011() {
-        assertEquals("Build 1.0.11", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.12", PlaceholderTuning.BUILD_VERSION)
 
         val gradle = (File("build.gradle.kts").takeIf { it.exists() } ?: File("app/build.gradle.kts")).readText()
-        assertTrue("versionName must be 1.0.11", gradle.contains("""versionName = "1.0.11""""))
-        assertTrue("versionCode must be 1011", gradle.contains("versionCode = 1011"))
+        assertTrue("versionName must be 1.0.12", gradle.contains("""versionName = "1.0.12""""))
+        assertTrue("versionCode must be 1012", gradle.contains("versionCode = 1012"))
 
         val strings = (File("src/main/res/values/strings.xml").takeIf { it.exists() } ?: File("app/src/main/res/values/strings.xml")).readText()
-        assertTrue("strings.xml badge must be BUILD 1.0.11", strings.contains("BUILD 1.0.11"))
-        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.11", strings.contains("DEPLOY BUILD 1.0.11"))
+        assertTrue("strings.xml badge must be BUILD 1.0.12", strings.contains("BUILD 1.0.12"))
+        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.12", strings.contains("DEPLOY BUILD 1.0.12"))
 
         val menu = (File("src/main/java/com/example/ui/MainMenuScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/MainMenuScreen.kt")).readText()
-        assertTrue("MainMenuScreen footer must show Build 1.0.11", menu.contains("Build 1.0.11"))
+        assertTrue("MainMenuScreen footer must show Build 1.0.12", menu.contains("Build 1.0.12"))
 
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
         val readme = File(rootDir, "README.md").readText()
-        assertTrue("README.md must list Build 1.0.11", readme.contains("Build 1.0.11"))
-        assertTrue("README.md must list versionCode = 1011", readme.contains("versionCode = 1011"))
+        assertTrue("README.md must list Build 1.0.12", readme.contains("Build 1.0.12"))
+        assertTrue("README.md must list versionCode = 1012", readme.contains("versionCode = 1012"))
 
         val metadata = File(rootDir, "metadata.json").readText()
-        assertTrue("metadata.json description must show Build 1.0.11", metadata.contains("Build 1.0.11"))
+        assertTrue("metadata.json description must show Build 1.0.12", metadata.contains("Build 1.0.12"))
         assertTrue("metadata.json must keep MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API", metadata.contains("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"))
     }
 
@@ -75,16 +75,16 @@ class Build1011BugfixTest {
         val sim = GameSimulation()
         val snap = sim.snapshot()
 
-        // Start state: Frozen 0%, Desert 0%, Jungle (active) 0%, Ring 28% -> Global avg = 7%
+        // Start state (Bug 41): Frozen 0%, Desert 0%, Jungle (active) 0%, Ring 0% (not yet consumed!) -> Global avg = 0%
         assertEquals(0, snap.infestationPercent) // Local active sector (Jungle)
         val ring = snap.spaceState.locations.first { it.id == SpaceCatalog.ID_RING }
-        assertEquals(28, ring.infestationPercent) // World % on Ring
+        assertEquals(0, ring.infestationPercent) // Ring untouched before real Flood consumption
         val expectedGlobal = snap.spaceState.locations.sumOf { loc ->
             if (loc.id == snap.spaceState.activeLocationId) snap.infestationPercent else loc.infestationPercent
         } / snap.spaceState.locations.size
         assertEquals(expectedGlobal, snap.globalInfestationPercent)
         assertEquals(expectedGlobal, snap.spaceState.globalInfestationPercent)
-        assertEquals(7, snap.globalInfestationPercent)
+        assertEquals(0, snap.globalInfestationPercent)
 
         // Mass is strictly separate from infestation % and starts at 0
         assertEquals(0, snap.floodMass)
