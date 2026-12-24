@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.random.Random
 
 enum class AppScreen {
     MENU,
@@ -75,6 +77,8 @@ data class GameUiState(
     val orbitalTargetingRemainingSec: Float = 0f,
     val orbitalPreviewWorld: Pair<Float, Float>? = null,
     val crashRecoveryNotice: String? = null,
+    // Build 1.0.16: versioned local save availability
+    val hasSaveGame: Boolean = false,
 )
 
 class GameViewModel : ViewModel() {
@@ -94,6 +98,8 @@ class GameViewModel : ViewModel() {
     private var fpsAccumSec = 0f
     private var planetViewportW = 1920f
     private var planetViewportH = 1080f
+    private var saveFile: File? = null
+    private var simAccumulatorSec = 0f
 
     init {
         viewModelScope.launch {
@@ -142,30 +148,49 @@ class GameViewModel : ViewModel() {
 
                 if (state.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
                     try {
-                        sim.tick(rawDt * state.speedMultiplier)
-                        val refreshedGhost = state.buildGhost?.let { g ->
-                            val check = sim.checkBuildPlacement(g.buildingType, g.worldX, g.worldY)
-                            g.copy(valid = check.valid, reason = check.reason)
+                        // Build 1.0.16 fixed-timestep simulation accumulator independent of frame rate
+                        simAccumulatorSec += rawDt * state.speedMultiplier
+                        var steps = 0
+                        while (simAccumulatorSec >= PlaceholderTuning.FIXED_TIMESTEP_SEC &&
+                            steps < PlaceholderTuning.MAX_SUBSTEPS_PER_FRAME
+                        ) {
+                            sim.tick(PlaceholderTuning.FIXED_TIMESTEP_SEC)
+                            simAccumulatorSec -= PlaceholderTuning.FIXED_TIMESTEP_SEC
+                            steps++
                         }
-                        _uiState.update { it.copy(snapshot = sim.snapshot(), buildGhost = refreshedGhost) }
+                        if (steps > 0) {
+                            val refreshedGhost = state.buildGhost?.let { g ->
+                                val check = sim.checkBuildPlacement(g.buildingType, g.worldX, g.worldY)
+                                g.copy(valid = check.valid, reason = check.reason)
+                            }
+                            _uiState.update { it.copy(snapshot = sim.snapshot(), buildGhost = refreshedGhost) }
+                        }
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
+                        simAccumulatorSec = 0f
                         recordCrashGuard("sim_tick", t)
                         try {
                             if (sim.phase == GamePhase.PLAYING) sim.togglePause()
-                        } catch (_: Throwable) {
+                        } catch (pauseErr: Throwable) {
+                            Log.e("FloodFoodCrashGuard", "Pause fallback failed after sim_tick error", pauseErr)
                         }
                         _uiState.update {
                             it.copy(
                                 mode = InteractionMode.COMMAND,
+                                spaceMode = InteractionMode.COMMAND,
+                                buildGhost = null,
                                 orbitalTargetingRemainingSec = 0f,
                                 orbitalPreviewWorld = null,
                                 crashRecoveryNotice = "Recovered from error (${t.javaClass.simpleName}). Paused safely.",
-                                snapshot = runCatching { sim.snapshot() }.getOrDefault(it.snapshot),
+                                snapshot = runCatching { sim.snapshot() }
+                                    .onFailure { snapErr -> Log.e("FloodFoodCrashGuard", "Snapshot fallback failed", snapErr) }
+                                    .getOrDefault(it.snapshot),
                             )
                         }
                     }
+                } else {
+                    simAccumulatorSec = 0f
                 }
             }
         }
@@ -187,8 +212,74 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    fun attachSaveDirectory(dir: File) {
+        val file = File(dir, "flood_food_save_v1.json")
+        saveFile = file
+        _uiState.update { it.copy(hasSaveGame = file.exists() && file.length() > 0L) }
+    }
+
+    fun saveGame(): Boolean {
+        val file = saveFile ?: run {
+            showToast("SAVE UNAVAILABLE (NO STORAGE DIR)")
+            return false
+        }
+        return try {
+            val json = sim.saveToJson()
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(json)
+            if (file.exists()) file.delete()
+            check(tmp.renameTo(file)) { "Could not finalize save file rename" }
+            _uiState.update { it.copy(hasSaveGame = true) }
+            showToast("GAME SAVED (SEED ${sim.worldSeed})")
+            true
+        } catch (t: Throwable) {
+            recordCrashGuard("save_game", t)
+            _uiState.update { it.copy(crashRecoveryNotice = "Save failed: ${t.message ?: t.javaClass.simpleName}") }
+            false
+        }
+    }
+
+    fun continueGame() {
+        val file = saveFile ?: return
+        if (!file.exists()) {
+            _uiState.update { it.copy(hasSaveGame = false) }
+            showToast("NO SAVE FILE FOUND")
+            return
+        }
+        try {
+            val json = file.readText()
+            sim.loadFromJson(json)
+            simAccumulatorSec = 0f
+            _uiState.update {
+                it.copy(
+                    screen = AppScreen.GAME,
+                    previousScreen = AppScreen.MENU,
+                    viewLayer = ViewLayer.PLANET,
+                    snapshot = sim.snapshot(),
+                    camera = clampPlanetCamera(CameraState(x = sim.hqPos.first + 95f, y = sim.hqPos.second - 95f, zoom = PlaceholderTuning.ZOOM_DEFAULT)),
+                    mode = InteractionMode.COMMAND,
+                    spaceMode = InteractionMode.COMMAND,
+                    showBuildMenu = false,
+                    buildGhost = null,
+                    rallyBuildingId = null,
+                    showEventLog = false,
+                    orbitalTargetingRemainingSec = 0f,
+                    orbitalPreviewWorld = null,
+                    crashRecoveryNotice = null,
+                )
+            }
+            showToast("LOADED SAVE (SEED ${sim.worldSeed})")
+        } catch (t: Throwable) {
+            recordCrashGuard("load_game", t)
+            _uiState.update {
+                it.copy(crashRecoveryNotice = "Save load failed: ${t.message ?: t.javaClass.simpleName}")
+            }
+        }
+    }
+
     fun startSlice1() {
-        sim.reset(startPlaying = true)
+        simAccumulatorSec = 0f
+        sim.reset(startPlaying = true, newSeed = Random.nextInt(100_000, 999_999))
         _uiState.update {
             it.copy(
                 screen = AppScreen.GAME,
@@ -261,7 +352,7 @@ class GameViewModel : ViewModel() {
         _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
     }
 
-    fun onSpaceTap(worldX: Float, worldY: Float) {
+    fun onSpaceTap(worldX: Float, worldY: Float) = safeSimCall("space_tap") {
         val state = _uiState.value
         val wx = WrapMath.wrap(worldX, SpaceCatalog.SPACE_WIDTH)
         val wy = WrapMath.wrap(worldY, SpaceCatalog.SPACE_HEIGHT)
@@ -273,13 +364,13 @@ class GameViewModel : ViewModel() {
             InteractionMode.PATROL -> {
                 if (sim.orderSpacePatrol(wx, wy)) showToast("FLEET: PATROL SET")
                 _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
-                return
+                return@safeSimCall
             }
             InteractionMode.SET_RALLY -> {
                 val locId = sim.selectedLocationId ?: sim.activeLocationId
                 if (sim.setSpaceRallyPoint(locId, wx, wy)) showToast("ORBIT RALLY SET")
                 _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
-                return
+                return@safeSimCall
             }
             else -> Unit
         }
@@ -301,7 +392,7 @@ class GameViewModel : ViewModel() {
                 showToast("SELECTED ${friendlyShip.label.uppercase()}")
             }
             syncSnapshot()
-            return
+            return@safeSimCall
         }
 
         val tappedWorld = sim.strategicLocations
@@ -312,21 +403,21 @@ class GameViewModel : ViewModel() {
             sim.issueSpaceOrderAt(wx, wy, extraTapTolerance = 38f)?.let(::showToast)
             if (tappedWorld != null) {
                 _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
-                return
+                return@safeSimCall
             }
         } else if (tappedWorld != null) {
             sim.selectStrategicLocation(tappedWorld.id)
             _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
-            return
+            return@safeSimCall
         } else {
             sim.clearSpaceSelection()
             _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
-            return
+            return@safeSimCall
         }
         syncSnapshot()
     }
 
-    fun onSpaceBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) {
+    fun onSpaceBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) = safeSimCall("space_box_select") {
         val count = sim.selectSpaceBox(wx1, wy1, wx2, wy2)
         showToast(if (count > 0) "SELECTED $count SHIP(S)" else "NO SHIPS IN BOX")
         _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
@@ -395,7 +486,7 @@ class GameViewModel : ViewModel() {
             }
             val snap = sim.snapshot()
             if (!snap.hasSpaceFleet) {
-                showToast("NO FLEET IN ORBIT — BUILD SHIP AT AIRPAD [PH]")
+                showToast("NO FLEET IN ORBIT — ORBITAL DOCK REQUIRED [PH]")
                 return@safeSimCall
             }
             if (!snap.orbitalSupportReady) {
@@ -524,7 +615,7 @@ class GameViewModel : ViewModel() {
         if (sim.sendFleetStrike(locationId)) {
             showToast("ORBITAL STRIKE DISPATCHED")
         } else {
-            showToast("BUILD SPACE SHIP AT AIRPAD FIRST [PH]")
+            showToast("ORBITAL DOCK REQUIRED [PH]")
         }
         syncSnapshot()
     }
@@ -533,7 +624,7 @@ class GameViewModel : ViewModel() {
         if (sim.sendTransportConvoy(locationId)) {
             showToast("TRANSPORT CONVOY DISPATCHED [PH]")
         } else {
-            showToast("BUILD SPACE SHIP AT AIRPAD FIRST [PH]")
+            showToast("ORBITAL DOCK REQUIRED [PH]")
         }
         syncSnapshot()
     }
@@ -567,7 +658,7 @@ class GameViewModel : ViewModel() {
                 showToast("FLEET EN ROUTE TO ${loc.name.uppercase()} — WAIT FOR ARRIVAL")
                 syncSnapshot()
             } else {
-                showToast("NO FLEET — BUILD SHIP AT AIRPAD")
+                showToast("NO FLEET — ORBITAL DOCK REQUIRED [PH]")
             }
             return
         }
@@ -798,11 +889,12 @@ class GameViewModel : ViewModel() {
         showToast("TAP MAP TO SET RALLY POINT")
     }
 
-    fun queueUnit(buildingId: Int, spec: ProducibleUnitSpec) {
+    fun queueUnit(buildingId: Int, spec: ProducibleUnitSpec) = safeSimCall("queue_unit") {
         val cap = spec.maxAllowed
         val ok = sim.queueUnit(buildingId, spec)
         val msg = when {
             ok -> "QUEUED ${spec.label.uppercase()}"
+            spec.isSpace -> "LOCKED: ${spec.label.uppercase()} REQUIRES ORBITAL DOCK [PH]"
             cap != null && sim.countAliveAndQueued(spec.spriteId) >= cap -> "LIMIT: MAX $cap ${spec.label.uppercase()} [PH]"
             else -> "NEED SUPPLY/CREDITS OR HABITAT CAP"
         }
@@ -810,7 +902,7 @@ class GameViewModel : ViewModel() {
         syncSnapshot()
     }
 
-    fun cancelQueueItem(buildingId: Int, queueItemId: Int) {
+    fun cancelQueueItem(buildingId: Int, queueItemId: Int) = safeSimCall("cancel_queue") {
         if (sim.cancelQueueItem(buildingId, queueItemId)) {
             showToast("REFUNDED")
         }
@@ -1060,7 +1152,7 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    fun onBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) {
+    fun onBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) = safeSimCall("box_select") {
         val count = sim.selectBox(wx1, wy1, wx2, wy2)
         showToast(if (count > 0) "SELECTED $count UNIT(S)" else "NO UNITS IN BOX")
         _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }

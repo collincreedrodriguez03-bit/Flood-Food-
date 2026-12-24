@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.15"
+    const val BUILD_VERSION = "Build 1.0.16"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -192,6 +192,17 @@ object PlaceholderTuning {
     const val PELICAN_CARGO_CAPACITY = 4 // [PH] slots (infantry/civ=1, light vehicle=2)
     const val EMBARK_RADIUS = 72f // [PH] boarding radius around Pelican
     const val AIR_DOCK_RADIUS = 64f // [PH] airpad/HQ docking settle radius
+
+    // Build 1.0.16: fixed-timestep & bounded-list stability caps [PH]
+    const val FIXED_TIMESTEP_SEC = 1f / 30f // 30Hz deterministic simulation step independent of frame rate
+    const val MAX_SUBSTEPS_PER_FRAME = 4
+    const val MAX_EVENT_LOG = 80
+    const val MAX_SPACE_ALERTS = 40
+    const val MAX_CORRUPTION_PATCHES = 28
+    const val MAX_TRACERS = 80
+    const val MAX_BURSTS = 64
+    const val MAX_SPACE_TRACERS = 64
+    const val MAX_SPACE_BURSTS = 48
 }
 
 sealed class OrbitalOrderResult {
@@ -465,4 +476,10 @@ data class SimSnapshot(
     val selectedTransport: SelectedTransportInfo? = null,
     val hasPlanetTransport: Boolean = false,
     val orbitalBlastRadius: Float = PlaceholderTuning.ORBITAL_BLAST_RADIUS,
+    // Build 1.0.16: seed, active biome (prevents Ring Jungle clone), and Developer perf telemetry
+    val worldSeed: Int = 0,
+    val activeLocationId: String = SpaceCatalog.ID_JUNGLE,
+    val activeBiome: LocationBiome = LocationBiome.JUNGLE,
+    val lastTickTimeMs: Float = 0f,
+    val totalTrackedEntityCount: Int = 0,
 )

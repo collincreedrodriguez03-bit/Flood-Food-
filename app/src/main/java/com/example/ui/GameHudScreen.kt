@@ -93,6 +93,7 @@ import com.example.game.sim.FloodStage
 import com.example.game.sim.GamePhase
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
+import com.example.game.sim.LocationBiome
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.ui.theme.AlertAmber
@@ -112,6 +113,7 @@ fun GameHudScreen(
     onBackToMenu: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onTogglePause: () -> Unit,
+    onSaveGame: () -> Unit = {},
     onCycleSpeed: () -> Unit,
     onToggleBoxSelect: () -> Unit,
     onToggleBuildMenu: () -> Unit,
@@ -473,11 +475,12 @@ fun GameHudScreen(
                         selected = state.showObjectiveCard,
                         onClick = onToggleObjectiveCard,
                         label = {
+                            val biomeSuffix = if (snap.activeBiome == LocationBiome.FROZEN || snap.activeBiome == LocationBiome.DESERT) " · [PH BIOME]" else ""
                             Text(
                                 text = if (snap.floodDiscovered) {
-                                    "${snap.activeSectorName} · ${snap.effectiveFloodStage.label}"
+                                    "${snap.activeSectorName} · ${snap.effectiveFloodStage.label}$biomeSuffix"
                                 } else {
-                                    "${snap.activeSectorName} · Scout"
+                                    "${snap.activeSectorName} · Scout$biomeSuffix"
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (snap.floodDiscovered && snap.objectiveAlert != null) AlertAmber else UnscOliveBright,
@@ -879,8 +882,9 @@ fun GameHudScreen(
                 val touchStr = state.lastTouchWorld?.let { "${it.first.toInt()},${it.second.toInt()}" } ?: "--"
                 val cx = if (inSpace) state.spaceCameraX.toInt() else state.camera.x.toInt()
                 val cy = if (inSpace) state.spaceCameraY.toInt() else state.camera.y.toInt()
+                val tickMs = String.format("%.2f", snap.lastTickTimeMs)
                 Text(
-                    text = "DEV · cam $cx,$cy · tap $touchStr · ${state.currentFps}fps",
+                    text = "DEV · S${snap.worldSeed} · E${snap.totalTrackedEntityCount} · ${tickMs}ms · cam $cx,$cy · tap $touchStr · ${state.currentFps}fps",
                     style = MaterialTheme.typography.labelSmall,
                     color = AlertAmber,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -984,6 +988,10 @@ fun GameHudScreen(
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = UnscOliveBright, contentColor = VoidSlate),
                         ) { Text(stringResource(R.string.action_resume)) }
+                        OutlinedButton(
+                            onClick = onSaveGame,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_save_game_button"),
+                        ) { Text(stringResource(R.string.action_save_game)) }
                         OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                             Text(stringResource(R.string.action_retry))
                         }

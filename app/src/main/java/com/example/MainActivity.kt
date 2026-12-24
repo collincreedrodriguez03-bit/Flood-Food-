@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -36,6 +37,9 @@ class MainActivity : ComponentActivity() {
             FloodFoodTheme {
                 val vm: GameViewModel = viewModel()
                 val state by vm.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(vm) {
+                    vm.attachSaveDirectory(applicationContext.filesDir)
+                }
 
                 BackHandler(enabled = state.showSettingsDialog || state.screen != AppScreen.MENU) {
                     vm.navigateBack()
@@ -43,7 +47,9 @@ class MainActivity : ComponentActivity() {
 
                 when (state.screen) {
                     AppScreen.MENU -> MainMenuScreen(
+                        hasSaveGame = state.hasSaveGame,
                         onPlayClick = vm::startSlice1,
+                        onContinueClick = vm::continueGame,
                         onSpriteSheetClick = vm::openSpriteSheet,
                         onUnitIndexClick = vm::openUnitIndex,
                         onHowToPlayClick = vm::openHowToPlay,
@@ -54,6 +60,7 @@ class MainActivity : ComponentActivity() {
                         onBackToMenu = vm::returnToMenu,
                         onOpenSettings = vm::openSettingsDialog,
                         onTogglePause = vm::togglePause,
+                        onSaveGame = vm::saveGame,
                         onCycleSpeed = vm::cycleSpeed,
                         onToggleBoxSelect = vm::toggleBoxSelectMode,
                         onToggleBuildMenu = vm::toggleBuildMenu,

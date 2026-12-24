@@ -420,12 +420,12 @@ class GameSimulationTest {
 
         val airpad = sim.placeBuilding(BuildingType.AIRPAD, sim.hqPos.first + 192f, sim.hqPos.second - 256f)!!
         val parisSpec = UnitCatalog.SPACE_UNITS.first { it.spriteId == UnitSpriteId.PARIS }
-        assertTrue(sim.queueUnit(airpad.id, parisSpec))
+        // Build 1.0.16 alignment fix: Airpad cannot build capital space ships (requires Orbital Dock [PH])
+        assertFalse("Airpad must reject capital space ships", sim.queueUnit(airpad.id, parisSpec))
 
-        // Build Paris Frigate (18.5s build time) -> adds 1 ship to starting 2-ship fleet
-        repeat(450) { sim.tick(0.05f) } // 22.5s
-        assertTrue("Fleet control must remain unlocked after launching a ship", sim.snapshot().spaceState.canControlSpace)
-        assertEquals(3, sim.playerSpaceVehicles)
+        // Starting 2-ship fleet (Paris escort + Phoenix transport) remains active and unlocks Space control
+        assertTrue("Fleet control must remain unlocked with starting fleet", sim.snapshot().spaceState.canControlSpace)
+        assertEquals(2, sim.playerSpaceVehicles)
 
         // Test transport convoy delivery to Frozen Planet
         assertTrue(sim.sendTransportConvoy(SpaceCatalog.ID_FROZEN))
@@ -540,12 +540,12 @@ class GameSimulationTest {
     fun `air unit transport deploys hovering air unit with rusted warfare orbit drift and defense reinforcement works`() {
         val sim = GameSimulation()
         sim.startGame()
-        // Advance economy & build Airpad + Paris ship to unlock fleet actions
+        // Advance economy & place Airpad; fleet is already active at start (Airpad cannot build capital ships)
         repeat(2000) { sim.tick(0.05f) }
         val airpad = sim.placeBuilding(BuildingType.AIRPAD, sim.hqPos.first + 192f, sim.hqPos.second - 256f)!!
         val parisSpec = UnitCatalog.SPACE_UNITS.first { it.spriteId == UnitSpriteId.PARIS }
-        assertTrue(sim.queueUnit(airpad.id, parisSpec))
-        repeat(450) { sim.tick(0.05f) }
+        assertFalse("Airpad must reject capital space ships", sim.queueUnit(airpad.id, parisSpec))
+        assertTrue(sim.snapshot().spaceState.canControlSpace)
 
         // Reinforce orbital defense at Jungle Planet (260 -> 320 max)
         val jungle = sim.strategicLocations.first { it.id == SpaceCatalog.ID_JUNGLE }

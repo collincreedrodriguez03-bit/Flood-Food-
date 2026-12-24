@@ -63,6 +63,8 @@ import kotlin.math.roundToInt
 fun MainMenuScreen(
     onPlayClick: () -> Unit,
     onSpriteSheetClick: () -> Unit,
+    hasSaveGame: Boolean = false,
+    onContinueClick: () -> Unit = {},
     onUnitIndexClick: () -> Unit = {},
     onHowToPlayClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
@@ -215,6 +217,23 @@ fun MainMenuScreen(
                             )
                         }
 
+                        if (hasSaveGame) {
+                            OutlinedButton(
+                                onClick = onContinueClick,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("continue_save_button"),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_continue_save),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = UnscOliveBright,
+                                )
+                            }
+                        }
+
                         OutlinedButton(
                             onClick = onSpriteSheetClick,
                             modifier = Modifier
@@ -276,7 +295,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Build 1.0.15 · Original pixel art · Unified Planet & Space RTS Controls",
+                    text = "Build 1.0.16 · Original pixel art · Unified Planet & Space RTS Controls",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

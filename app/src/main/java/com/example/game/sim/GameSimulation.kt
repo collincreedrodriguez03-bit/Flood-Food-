@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.15).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.16).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -31,9 +31,13 @@ import kotlin.random.Random
 class GameSimulation(
     val worldWidth: Float = PlaceholderTuning.WORLD_WIDTH,
     val worldHeight: Float = PlaceholderTuning.WORLD_HEIGHT,
-    seed: Int = 20261221,
+    seed: Int = Random.nextInt(100_000, 999_999),
 ) {
-    private val rng = Random(seed)
+    var worldSeed: Int = seed
+        private set
+    private var rng = Random(seed)
+    var lastTickTimeMs: Float = 0f
+        private set
     private var nextEntityId = 1
     private var nextEventId = 1
     private var nextQueueId = 1
@@ -120,7 +124,14 @@ class GameSimulation(
         reset(startPlaying = false)
     }
 
-    fun reset(startPlaying: Boolean = true) {
+    fun reset(startPlaying: Boolean = true, newSeed: Int? = null) {
+        if (newSeed != null) {
+            worldSeed = newSeed
+            rng = Random(newSeed)
+        } else {
+            rng = Random(worldSeed)
+        }
+        lastTickTimeMs = 0f
         nextEntityId = 1
         nextEventId = 1
         nextQueueId = 1
@@ -260,7 +271,7 @@ class GameSimulation(
         syncActiveLocationStats()
         syncRingLocationStats()
 
-        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Jungle clean · Passive city patrolling · Scout space with fleet! [Mass=0]")
+        logEvent("INIT", "${PlaceholderTuning.BUILD_VERSION} ready · Seed $worldSeed · Jungle clean · Passive city patrolling · Scout space! [Mass=0]")
     }
 
     private fun initHiddenRingSector() {
@@ -314,8 +325,8 @@ class GameSimulation(
                 g.orderType = OrderType.PATROL
                 g.patrolAnchorX = g.x
                 g.patrolAnchorY = g.y
-                g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a).toFloat() * 115f, worldWidth, g.radius + 16f)
-                g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a).toFloat() * 115f, worldHeight, g.radius + 16f)
+                g.targetX = ArenaMath.clampAxis(nestPos.first + cos(a) * 115f, worldWidth, g.radius + 16f)
+                g.targetY = ArenaMath.clampAxis(nestPos.second + sin(a) * 115f, worldHeight, g.radius + 16f)
             }
             // Tight starting corruption strictly around the small nest (grows organically from consumed hosts)
             corruptionPatches.add(CorruptionPatch(nestPos.first, nestPos.second, 185f, 0.78f, 101))
@@ -641,6 +652,10 @@ class GameSimulation(
 
     fun queueUnit(buildingId: Int, spec: ProducibleUnitSpec): Boolean {
         val bldg = entities.firstOrNull { it.id == buildingId && it.isProducer } ?: return false
+        if (spec.isSpace && bldg.buildingType == BuildingType.AIRPAD) {
+            logEvent("LOCKED", "${spec.label} requires Orbital Dock [LOCKED/PH] — Airpad builds Air units only!", isAlert = true)
+            return false
+        }
         if (bldg.buildingType != spec.producer) return false
         if (bldg.productionQueue.size >= PlaceholderTuning.MAX_PRODUCTION_QUEUE) return false
         val cap = spec.maxAllowed
@@ -803,11 +818,21 @@ class GameSimulation(
             ?: return StaffActionResult(0, "NO OTHER CIVILIANS TO ASSIGN")
 
         val reassigned = idle == null
+        val sourceBldg = if (reassigned) entities.firstOrNull { it.id == chosen.assignedBuildingId } else null
         assignWorkerToBuilding(chosen, bldg)
         val after = (counts[bldg.id] ?: 0) + 1
-        val verb = if (reassigned) "REASSIGNED" else "ASSIGNED"
-        val msg = "$verb ${chosen.displayName.uppercase()} -> ${bldg.displayName.uppercase()} ($after/$max)"
-        logEvent("STAFF", msg)
+        val msg = if (reassigned && sourceBldg != null) {
+            val criticalTag = when (sourceBldg.buildingType) {
+                BuildingType.MINE -> " (CRITICAL SUPPLY!)"
+                BuildingType.REACTOR -> " (CRITICAL POWER!)"
+                BuildingType.HQ -> " (BASE HQ)"
+                else -> ""
+            }
+            "REASSIGNED FROM ${sourceBldg.displayName.uppercase()}$criticalTag -> ${bldg.displayName.uppercase()} ($after/$max)"
+        } else {
+            "ASSIGNED ${chosen.displayName.uppercase()} -> ${bldg.displayName.uppercase()} ($after/$max)"
+        }
+        logEvent("STAFF", msg, isAlert = sourceBldg?.buildingType == BuildingType.MINE || sourceBldg?.buildingType == BuildingType.REACTOR)
         return StaffActionResult(1, msg)
     }
 
@@ -1648,7 +1673,7 @@ class GameSimulation(
 
     fun addSpaceAlert(locationId: String, message: String, isFlood: Boolean) {
         spaceAlerts.add(0, SpaceAlert(nextSpaceAlertId++, locationId, message, isFlood))
-        if (spaceAlerts.size > 16) spaceAlerts.removeAt(spaceAlerts.lastIndex)
+        while (spaceAlerts.size > PlaceholderTuning.MAX_SPACE_ALERTS) spaceAlerts.removeAt(spaceAlerts.lastIndex)
     }
 
     private fun tickSpaceActors(dt: Float) {
@@ -1742,8 +1767,8 @@ class GameSimulation(
                         actor.escortTargetId = null
                         actor.orderType = SpaceOrderType.HOLD
                     } else {
-                        val ox = WrapMath.wrap(ally.x + cos(simTimeSec * 0.7f + actor.id).toFloat() * 56f, SpaceCatalog.SPACE_WIDTH)
-                        val oy = WrapMath.wrap(ally.y + sin(simTimeSec * 0.7f + actor.id).toFloat() * 56f, SpaceCatalog.SPACE_HEIGHT)
+                        val ox = WrapMath.wrap(ally.x + cos(simTimeSec * 0.7f + actor.id) * 56f, SpaceCatalog.SPACE_WIDTH)
+                        val oy = WrapMath.wrap(ally.y + sin(simTimeSec * 0.7f + actor.id) * 56f, SpaceCatalog.SPACE_HEIGHT)
                         steerSpaceActorTowards(actor, ox, oy, dt, stopDist = 12f)
                     }
                 }
@@ -2180,7 +2205,7 @@ class GameSimulation(
             return OrbitalOrderResult.Invalid("INVALID TARGET COORDINATES")
         }
         if (playerSpaceVehicles <= 0) {
-            return OrbitalOrderResult.Invalid("NO FLEET IN ORBIT — BUILD SHIP AT AIRPAD [PH]")
+            return OrbitalOrderResult.Invalid("NO FLEET IN ORBIT — ORBITAL DOCK REQUIRED [PH]")
         }
         if (orbitalSupportCooldownSec > 0f) {
             val sec = kotlin.math.ceil(orbitalSupportCooldownSec).toInt().coerceAtLeast(1)
@@ -2352,7 +2377,7 @@ class GameSimulation(
             attackRange = 155f,
             fireInterval = 0.85f,
             orderType = SpaceOrderType.HOLD,
-            controlGroup = 1,
+            controlGroup = transport.controlGroup ?: 1,
             speed = 96f,
             radius = 26f,
             isPersistentShip = true,
@@ -2394,6 +2419,7 @@ class GameSimulation(
         landed.isAirDocked = true
         landed.cargoCapacity = PlaceholderTuning.PELICAN_CARGO_CAPACITY
         landed.embarkedCargo = candidate.cargoUnits.toList()
+        landed.controlGroup = candidate.controlGroup
         landed.orderType = OrderType.IDLE
         entities.forEach { if (it.id != landed.id) it.selected = false }
 
@@ -2434,6 +2460,7 @@ class GameSimulation(
         if (phase != GamePhase.PLAYING) return
         val dt = rawDt.coerceIn(0f, 0.05f)
         if (dt <= 0f) return
+        val startNs = System.nanoTime()
         simTimeSec += dt
         if (orbitalSupportCooldownSec > 0f) orbitalSupportCooldownSec = max(0f, orbitalSupportCooldownSec - dt)
         if (cityHelpAlertCooldownSec > 0f) cityHelpAlertCooldownSec = max(0f, cityHelpAlertCooldownSec - dt)
@@ -2474,7 +2501,189 @@ class GameSimulation(
         }
 
         tickSpaceActors(dt)
+        enforceListCaps()
         evaluateEndConditions()
+        lastTickTimeMs = (System.nanoTime() - startNs) / 1_000_000f
+    }
+
+    fun enforceListCaps() {
+        while (eventLog.size > PlaceholderTuning.MAX_EVENT_LOG) eventLog.removeAt(eventLog.lastIndex)
+        while (spaceAlerts.size > PlaceholderTuning.MAX_SPACE_ALERTS) spaceAlerts.removeAt(spaceAlerts.lastIndex)
+        while (corruptionPatches.size > PlaceholderTuning.MAX_CORRUPTION_PATCHES) corruptionPatches.removeAt(0)
+        while (tracers.size > PlaceholderTuning.MAX_TRACERS) tracers.removeAt(0)
+        while (bursts.size > PlaceholderTuning.MAX_BURSTS) bursts.removeAt(0)
+        while (spaceTracers.size > PlaceholderTuning.MAX_SPACE_TRACERS) spaceTracers.removeAt(0)
+        while (spaceBursts.size > PlaceholderTuning.MAX_SPACE_BURSTS) spaceBursts.removeAt(0)
+        sectorStates.values.forEach { st ->
+            while (st.corruptionPatches.size > PlaceholderTuning.MAX_CORRUPTION_PATCHES) {
+                st.corruptionPatches.removeAt(0)
+            }
+        }
+    }
+
+    fun saveToJson(): String {
+        saveCurrentSectorState()
+        val persistedSectors = sectorStates.entries.map { (id, st) ->
+            GameSaveCodec.PersistedSectorData(
+                id = id,
+                entities = st.entities.toList(),
+                corruptionPatches = st.corruptionPatches.toList(),
+                totalInitialPassives = st.totalInitialPassives,
+                consumedPassiveAssets = st.consumedPassiveAssets,
+                consumedHostCount = st.consumedHostCount,
+                floodMass = st.floodMass,
+                podLaunchMass = st.podLaunchMass,
+                totalMassEarned = st.totalMassEarned,
+                floodStage = st.floodStage,
+                wavesLaunched = st.wavesLaunched,
+                hqPos = st.hqPos,
+                colonyPos = st.colonyPos,
+                nestPos = st.nestPos,
+            )
+        }
+        return GameSaveCodec.encode(
+            GameSaveCodec.PersistedGameState(
+                schemaVersion = GameSaveCodec.SAVE_SCHEMA_VERSION,
+                buildVersion = PlaceholderTuning.BUILD_VERSION,
+                worldSeed = worldSeed,
+                phase = phase,
+                simTimeSec = simTimeSec,
+                activeLocationId = activeLocationId,
+                selectedLocationId = selectedLocationId,
+                floodStartRingId = floodStartRingId,
+                nextEntityId = nextEntityId,
+                nextEventId = nextEventId,
+                nextQueueId = nextQueueId,
+                nextSpaceActorId = nextSpaceActorId,
+                nextSpaceAlertId = nextSpaceAlertId,
+                supply = supply,
+                credits = credits,
+                floodMass = floodMass,
+                podLaunchMass = podLaunchMass,
+                totalMassEarned = totalMassEarned,
+                floodStage = floodStage,
+                consumedHostCount = consumedHostCount,
+                wavesLaunched = wavesLaunched,
+                totalInitialPassives = totalInitialPassives,
+                consumedPassiveAssets = consumedPassiveAssets,
+                orbitalSupportCooldownSec = orbitalSupportCooldownSec,
+                cityHelpAlertCooldownSec = cityHelpAlertCooldownSec,
+                cityHelpAlertActive = cityHelpAlertActive,
+                fleetCargoPreview = fleetCargoPreview,
+                playerSpaceVehicles = playerSpaceVehicles,
+                fleetSpriteIds = fleetSpriteIds.toList(),
+                hqPos = hqPos,
+                colonyPos = colonyPos,
+                nestPos = nestPos,
+                activeEntities = entities.toList(),
+                activeCorruption = corruptionPatches.toList(),
+                eventLog = eventLog.toList(),
+                strategicLocations = strategicLocations.toList(),
+                spaceActors = spaceActors.toList(),
+                spaceAlerts = spaceAlerts.toList(),
+                sectorStates = persistedSectors,
+            ),
+        )
+    }
+
+    fun loadFromJson(json: String) {
+        val loaded = GameSaveCodec.decode(json)
+        worldSeed = loaded.worldSeed
+        rng = Random(loaded.worldSeed)
+        phase = loaded.phase
+        simTimeSec = loaded.simTimeSec
+        activeLocationId = loaded.activeLocationId
+        selectedLocationId = loaded.selectedLocationId
+        floodStartRingId = loaded.floodStartRingId
+        nextEntityId = loaded.nextEntityId
+        nextEventId = loaded.nextEventId
+        nextQueueId = loaded.nextQueueId
+        nextSpaceActorId = loaded.nextSpaceActorId
+        nextSpaceAlertId = loaded.nextSpaceAlertId
+        supply = loaded.supply
+        credits = loaded.credits
+        floodMass = loaded.floodMass
+        podLaunchMass = loaded.podLaunchMass
+        totalMassEarned = loaded.totalMassEarned
+        floodStage = loaded.floodStage
+        consumedHostCount = loaded.consumedHostCount
+        wavesLaunched = loaded.wavesLaunched
+        totalInitialPassives = loaded.totalInitialPassives
+        consumedPassiveAssets = loaded.consumedPassiveAssets
+        orbitalSupportCooldownSec = loaded.orbitalSupportCooldownSec
+        cityHelpAlertCooldownSec = loaded.cityHelpAlertCooldownSec
+        cityHelpAlertActive = loaded.cityHelpAlertActive
+        fleetCargoPreview = loaded.fleetCargoPreview
+        playerSpaceVehicles = loaded.playerSpaceVehicles
+        fleetSpriteIds.clear()
+        fleetSpriteIds.addAll(loaded.fleetSpriteIds)
+        hqPos = loaded.hqPos
+        colonyPos = loaded.colonyPos
+        nestPos = loaded.nestPos
+        entities.clear()
+        entities.addAll(loaded.activeEntities)
+        corruptionPatches.clear()
+        corruptionPatches.addAll(loaded.activeCorruption)
+        eventLog.clear()
+        eventLog.addAll(loaded.eventLog)
+        strategicLocations.clear()
+        strategicLocations.addAll(loaded.strategicLocations)
+        spaceActors.clear()
+        spaceActors.addAll(loaded.spaceActors)
+        spaceAlerts.clear()
+        spaceAlerts.addAll(loaded.spaceAlerts)
+        tracers.clear()
+        bursts.clear()
+        spaceTracers.clear()
+        spaceBursts.clear()
+        sectorStates.clear()
+        loaded.sectorStates.forEach { sec ->
+            sectorStates[sec.id] = SurfaceSectorState(
+                entities = sec.entities.toMutableList(),
+                corruptionPatches = sec.corruptionPatches.toMutableList(),
+                totalInitialPassives = sec.totalInitialPassives,
+                consumedPassiveAssets = sec.consumedPassiveAssets,
+                consumedHostCount = sec.consumedHostCount,
+                floodMass = sec.floodMass,
+                podLaunchMass = sec.podLaunchMass,
+                totalMassEarned = sec.totalMassEarned,
+                floodStage = sec.floodStage,
+                wavesLaunched = sec.wavesLaunched,
+                hqPos = sec.hqPos,
+                colonyPos = sec.colonyPos,
+                nestPos = sec.nestPos,
+            )
+        }
+        enforceListCaps()
+        syncActiveLocationStats()
+        syncRingLocationStats()
+    }
+
+    /** Build 1.0.16 invariant audit helper: returns list of violations (empty == clean). */
+    fun verifyStateInvariants(): List<String> {
+        val issues = mutableListOf<String>()
+        val seenIds = HashSet<Int>()
+        for (e in entities) {
+            if (!seenIds.add(e.id)) issues.add("Duplicate active entity id=${e.id}")
+            for (c in e.embarkedCargo) {
+                if (!seenIds.add(c.id)) issues.add("Duplicate embarked entity id=${c.id}")
+            }
+        }
+        for (actor in spaceActors) {
+            for (c in actor.cargoUnits) {
+                if (!seenIds.add(c.id)) issues.add("Duplicate space cargo entity id=${c.id}")
+            }
+        }
+        for ((secId, st) in sectorStates) {
+            if (secId == activeLocationId) continue
+            for (e in st.entities) {
+                if (!seenIds.add(e.id)) issues.add("Duplicate entity id=${e.id} in sector $secId")
+            }
+        }
+        if (eventLog.size > PlaceholderTuning.MAX_EVENT_LOG) issues.add("eventLog exceeded cap")
+        if (spaceAlerts.size > PlaceholderTuning.MAX_SPACE_ALERTS) issues.add("spaceAlerts exceeded cap")
+        if (corruptionPatches.size > PlaceholderTuning.MAX_CORRUPTION_PATCHES) issues.add("corruptionPatches exceeded cap")
+        return issues
     }
 
     private fun tickEntitiesPass(dt: Float) {
@@ -3138,21 +3347,43 @@ class GameSimulation(
     private fun findTargetEntity(id: Int?): SimEntity? =
         if (id == null) null else entities.firstOrNull { it.id == id && it.alive }
 
-    private fun findNearestFlood(from: SimEntity, maxRange: Float): SimEntity? =
-        entities
-            .filter { it.alive && it.faction == Faction.FLOOD }
-            .map { it to ArenaMath.distance(from.x, from.y, it.x, it.y) }
-            .filter { it.second <= maxRange }
-            .minByOrNull { it.second }
-            ?.first
+    private fun findNearestFlood(from: SimEntity, maxRange: Float): SimEntity? {
+        val maxSq = maxRange * maxRange
+        var best: SimEntity? = null
+        var bestSq = maxSq + 0.0001f
+        for (e in entities) {
+            if (!e.alive || e.faction != Faction.FLOOD) continue
+            val dx = e.x - from.x
+            if (abs(dx) > maxRange) continue
+            val dy = e.y - from.y
+            if (abs(dy) > maxRange) continue
+            val dSq = dx * dx + dy * dy
+            if (dSq <= maxSq && dSq < bestSq) {
+                bestSq = dSq
+                best = e
+            }
+        }
+        return best
+    }
 
-    private fun findNearestTargetForFlood(from: SimEntity, maxRange: Float): SimEntity? =
-        entities
-            .filter { it.alive && it.faction != Faction.FLOOD }
-            .map { it to ArenaMath.distance(from.x, from.y, it.x, it.y) }
-            .filter { it.second <= maxRange }
-            .minByOrNull { it.second }
-            ?.first
+    private fun findNearestTargetForFlood(from: SimEntity, maxRange: Float): SimEntity? {
+        val maxSq = maxRange * maxRange
+        var best: SimEntity? = null
+        var bestSq = maxSq + 0.0001f
+        for (e in entities) {
+            if (!e.alive || e.faction == Faction.FLOOD) continue
+            val dx = e.x - from.x
+            if (abs(dx) > maxRange) continue
+            val dy = e.y - from.y
+            if (abs(dy) > maxRange) continue
+            val dSq = dx * dx + dy * dy
+            if (dSq <= maxSq && dSq < bestSq) {
+                bestSq = dSq
+                best = e
+            }
+        }
+        return best
+    }
 
     // ---------- Locked Win & Proposed Lose Evaluation ----------
 
@@ -3235,7 +3466,7 @@ class GameSimulation(
     fun logEvent(tag: String, message: String, isFlood: Boolean = false, isAlert: Boolean = false) {
         if (suppressHiddenLogs) return
         eventLog.add(0, SimEventLog(nextEventId++, simTimeSec, tag, message, isFlood, isAlert))
-        if (eventLog.size > 30) eventLog.removeAt(eventLog.lastIndex)
+        while (eventLog.size > PlaceholderTuning.MAX_EVENT_LOG) eventLog.removeAt(eventLog.lastIndex)
     }
 
     fun snapshot(): SimSnapshot {
@@ -3476,6 +3707,11 @@ class GameSimulation(
             effectiveFloodStage = effectiveStage,
             unscIdleCivilians = unscIdleCivs,
             unscAssignedCivilians = unscAssignedCivs,
+            worldSeed = worldSeed,
+            activeLocationId = activeLocationId,
+            activeBiome = activeLoc?.biome ?: LocationBiome.JUNGLE,
+            lastTickTimeMs = lastTickTimeMs,
+            totalTrackedEntityCount = entities.count { it.alive } + spaceActors.count { it.alive },
         )
     }
 }

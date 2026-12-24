@@ -99,7 +99,7 @@ enum class BuildingType(
         maxHp = 340f,
         radius = 34f,
         gridFootprint = 38f,
-        description = "Builds Air (4)",
+        description = "Builds Air (4) · No Capital Ships",
     ),
     TURRET(
         displayName = "Turret",
@@ -239,43 +239,43 @@ object UnitCatalog {
         ),
     )
 
-    // All 6 canonical UNSC Space ships (queued via Airpad orbital dock [PH], deploy directly to Space layer)
+    // All 6 canonical UNSC Space ships — locked behind Orbital Dock placeholder/chain (NOT buildable at Airpad!)
     val SPACE_UNITS = listOf(
         ProducibleUnitSpec(
             UnitSpriteId.PARIS, "Paris Frigate", BuildingType.AIRPAD,
             supplyCost = 165, creditCost = 95, buildTimeSec = 18.5f,
             maxHp = 600f, speed = 90f, range = 0f, damage = 65f, fireInterval = 2f, radius = 32f,
-            isSpace = true, labelTag = "ORBIT [PH]",
+            isSpace = true, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
             UnitSpriteId.HALBERD, "Halberd Destr.", BuildingType.AIRPAD,
             supplyCost = 185, creditCost = 110, buildTimeSec = 20.5f,
             maxHp = 650f, speed = 95f, range = 0f, damage = 75f, fireInterval = 2f, radius = 32f,
-            isSpace = true, labelTag = "ORBIT [PH]",
+            isSpace = true, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
             UnitSpriteId.SAHARA, "Sahara Prowler", BuildingType.AIRPAD,
             supplyCost = 140, creditCost = 82, buildTimeSec = 16.0f,
             maxHp = 420f, speed = 115f, range = 0f, damage = 45f, fireInterval = 2f, radius = 28f,
-            isSpace = true, labelTag = "ORBIT [PH]",
+            isSpace = true, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
             UnitSpriteId.PHOENIX, "Phoenix Supp.", BuildingType.AIRPAD,
             supplyCost = 240, creditCost = 135, buildTimeSec = 24.0f,
             maxHp = 900f, speed = 65f, range = 0f, damage = 50f, fireInterval = 2f, radius = 40f,
-            isSpace = true, maxAllowed = 2, labelTag = "ORBIT PH 2",
+            isSpace = true, maxAllowed = 2, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
             UnitSpriteId.MARATHON, "Marathon Cr.", BuildingType.AIRPAD,
             supplyCost = 280, creditCost = 165, buildTimeSec = 28.0f,
             maxHp = 1100f, speed = 60f, range = 0f, damage = 110f, fireInterval = 2f, radius = 42f,
-            isSpace = true, maxAllowed = 2, labelTag = "ORBIT PH 2",
+            isSpace = true, maxAllowed = 2, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
             UnitSpriteId.EPOCH, "Epoch Carrier", BuildingType.AIRPAD,
             supplyCost = 310, creditCost = 185, buildTimeSec = 32.0f,
             maxHp = 1200f, speed = 55f, range = 0f, damage = 95f, fireInterval = 2f, radius = 44f,
-            isSpace = true, maxAllowed = 1, labelTag = "ORBIT PH 1",
+            isSpace = true, maxAllowed = 1, labelTag = "ORBITAL DOCK [PH]",
         ),
     )
 
@@ -288,7 +288,7 @@ object UnitCatalog {
         BuildingType.HQ -> listOf(CIV_WORKER)
         BuildingType.BARRACKS -> BARRACKS_UNITS
         BuildingType.VEHICLE_FACTORY -> VEHICLE_UNITS
-        BuildingType.AIRPAD -> AIR_UNITS + SPACE_UNITS
+        BuildingType.AIRPAD -> AIR_UNITS // Capital space ships require Orbital Dock placeholder/locked chain
         else -> emptyList()
     }
 }

@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.15` (`versionName = "1.0.15"`, `versionCode = 1015`)
+**Current Version:** `Build 1.0.16` (`versionName = "1.0.16"`, `versionCode = 1016`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -17,7 +17,8 @@ Planet and Space share unified RTS controls; only the layer and unit types diffe
 - **Contextual Commands (shown when units selected):** **Attack**, **Hold**, **Patrol**, **Escort**, **Claim**, **Embark** (when a Pelican transport is on planet), **+G1**, **+G2**, **Clear**.
 - **Orbital Salvo (Bug 44, separate from Embark):** Always accessible from the primary dock even with **no unit selected** when a fleet is in orbit. Displays a targeting banner, pulsing blast reticle (`150r [PH]`), countdown (`10s [PH]` auto-cancel), explicit **Cancel** button, cooldown label (`Orb Xs`), and invalid-tap feedback (out-of-bounds / cooldown / no fleet).
 - **Embark / Pelican / Orbit (Bug 44, separate from Orbital Salvo):** Order selected civilians, infantry, or vehicles to a **Pelican** transport (capacity `4 slots [PH]`: infantry/civ = 1, vehicle = 2). Select the Pelican to inspect its **Cargo List**, toggle **Dock / Hover**, **Unload**, or **To Orbit** (transfers real carried units into Space). In Space, select a transport and tap **Land** to return cargo to the planet surface.
-- **Base Building:** Open **BUILD** to place HQ, Habitat, Mine, Reactor, Barracks, Vehicle Factory, Airpad, Turret, or Wall with ghost validation and confirm/cancel.
+- **Base Building:** Open **BUILD** to place HQ, Habitat, Mine, Reactor, Barracks, Vehicle Factory, Airpad, Turret, or Wall with ghost validation and confirm/cancel. Capital space ships are blocked from Airpad and require an **Orbital Dock `[PH]`** chain.
+- **Save / Continue & Stability (Build 1.0.16):** Full multi-sector versioned JSON save (`Pause → SAVE GAME`, `Menu → CONTINUE SAVE`), fixed-timestep simulation (`30 Hz [PH]`), fresh random seed per new game, capped lists, and Developer Mode telemetry (`S<seed>`, `E<entities>`, tick `ms`, FPS). Ring renders a distinct metallic/conduit deck biome (not a Jungle clone); Frozen/Desert are marked `[PH BIOME]`.
 - **Camera & Navigation:** Pinch zoom, `+` / `−` / Reset zoom, drag to pan, collapsible **MAP** minimap (tap-to-jump + HQ / Colony / Nest buttons), collapsible **LOG** event drawer.
 
 ### Space (1800 × 1080 wrapped 4-World Strategic Layer)
@@ -66,7 +67,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > flood_food_bug44_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.15`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Staff), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.16`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Staff / Save / Continue), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -75,6 +76,6 @@ Include: Build version (`Build 1.0.15`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.15 + Bugs 10, 41, 27 (staffing, Ring pacing/labels, fleet travel presence)
+   Build 1.0.16 + code fault audit & stability (save/continue, fixed timestep, seed, list caps, alignment fixes)
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

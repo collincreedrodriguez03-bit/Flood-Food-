@@ -59,6 +59,7 @@ import com.example.game.sprites.UnitSpriteId
 import com.example.game.sim.EntityKind
 import com.example.game.sim.Faction
 import com.example.game.sim.InteractionMode
+import com.example.game.sim.LocationBiome
 import com.example.game.sim.OrderType
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.SimEntity
@@ -233,17 +234,59 @@ fun BattlefieldCanvas(
         val endTileY = (ceil(viewBottom / tileSizeWorld).toInt() - 1).coerceAtMost((worldH / tileSizeWorld).toInt() - 1)
 
         if (endTileX >= startTileX && endTileY >= startTileY) {
-            for (ty in startTileY..endTileY) {
-                for (tx in startTileX..endTileX) {
-                    val sx = (tx * tileSizeWorld - camera.x) * zoom + halfW
-                    val sy = (ty * tileSizeWorld - camera.y) * zoom + halfH
-                    val dw = ceil(tileSizeWorld * zoom).toInt() + 1
-                    drawImage(
-                        image = groundTile,
-                        dstOffset = IntOffset(sx.roundToInt(), sy.roundToInt()),
-                        dstSize = IntSize(dw, dw),
-                        filterQuality = FilterQuality.None,
-                    )
+            when (snapshot.activeBiome) {
+                LocationBiome.RING -> {
+                    // Distinct Ring metallic alloy deck plates & cyan conduit seams (NO Jungle grass clone!)
+                    for (ty in startTileY..endTileY) {
+                        for (tx in startTileX..endTileX) {
+                            val sx = (tx * tileSizeWorld - camera.x) * zoom + halfW
+                            val sy = (ty * tileSizeWorld - camera.y) * zoom + halfH
+                            val dw = ceil(tileSizeWorld * zoom) + 1f
+                            val plateColor = if ((tx + ty) % 2 == 0) Color(0xFF1E262E) else Color(0xFF232C35)
+                            drawRect(plateColor, Offset(sx, sy), Size(dw, dw))
+                            drawRect(Color(0xFF33414E), Offset(sx, sy), Size(dw, dw), style = Stroke(width = 1.4f))
+                            if (tx % 4 == 0) {
+                                drawLine(
+                                    Color(0x444FA8C8),
+                                    Offset(sx + dw * 0.5f, sy),
+                                    Offset(sx + dw * 0.5f, sy + dw),
+                                    strokeWidth = 2.0f * zoom.coerceAtLeast(0.6f),
+                                )
+                            }
+                            if (ty % 4 == 0) {
+                                drawLine(
+                                    Color(0x334FA8C8),
+                                    Offset(sx, sy + dw * 0.5f),
+                                    Offset(sx + dw, sy + dw * 0.5f),
+                                    strokeWidth = 2.0f * zoom.coerceAtLeast(0.6f),
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    for (ty in startTileY..endTileY) {
+                        for (tx in startTileX..endTileX) {
+                            val sx = (tx * tileSizeWorld - camera.x) * zoom + halfW
+                            val sy = (ty * tileSizeWorld - camera.y) * zoom + halfH
+                            val dw = ceil(tileSizeWorld * zoom).toInt() + 1
+                            drawImage(
+                                image = groundTile,
+                                dstOffset = IntOffset(sx.roundToInt(), sy.roundToInt()),
+                                dstSize = IntSize(dw, dw),
+                                filterQuality = FilterQuality.None,
+                            )
+                        }
+                    }
+                    // Placeholder biome tint overlay for non-Jungle worlds (labeled [PH BIOME] in HUD)
+                    val biomeOverlay = when (snapshot.activeBiome) {
+                        LocationBiome.FROZEN -> Color(0x997FA8C8)
+                        LocationBiome.DESERT -> Color(0x88A88954)
+                        else -> null
+                    }
+                    if (biomeOverlay != null) {
+                        drawRect(biomeOverlay, toScreen(viewLeft, viewTop), Size((viewRight - viewLeft) * zoom, (viewBottom - viewTop) * zoom))
+                    }
                 }
             }
         }
@@ -609,43 +652,51 @@ private fun DrawScope.drawEnvironmentalLandmarks(
     drawLine(Color(0xFF4E4332), col, out, strokeWidth = 16f * zoom, cap = StrokeCap.Round)
 
     // Concrete apron under player HQ pocket
-    val basePad = toScreen(512f, 2560f)
+    val basePad = toScreen(snapshot.hqPos.first, snapshot.hqPos.second)
     drawRect(
         color = Color(0x553B4039),
         topLeft = Offset(basePad.x - 190f * zoom, basePad.y - 110f * zoom),
         size = Size(380f * zoom, 220f * zoom),
     )
 
-    // Muted marsh/water ponds flanking colony (echoing concept target atmosphere!)
-    val pond1 = toScreen(1340f, 1360f)
-    drawOval(Color(0xFF1F353A), Offset(pond1.x - 110f * zoom, pond1.y - 55f * zoom), Size(220f * zoom, 110f * zoom))
-    drawOval(Color(0xFF284850), Offset(pond1.x - 84f * zoom, pond1.y - 38f * zoom), Size(168f * zoom, 76f * zoom))
-    val pond2 = toScreen(1910f, 1390f)
-    drawOval(Color(0xFF1C3034), Offset(pond2.x - 95f * zoom, pond2.y - 50f * zoom), Size(190f * zoom, 100f * zoom))
-    drawOval(Color(0xFF254248), Offset(pond2.x - 68f * zoom, pond2.y - 34f * zoom), Size(136f * zoom, 68f * zoom))
+    // Jungle-specific ponds, crop plots, and tree pockets (do NOT clone onto Ring / Frozen / Desert!)
+    if (snapshot.activeBiome == LocationBiome.JUNGLE) {
+        val pond1 = toScreen(1340f, 1360f)
+        drawOval(Color(0xFF1F353A), Offset(pond1.x - 110f * zoom, pond1.y - 55f * zoom), Size(220f * zoom, 110f * zoom))
+        drawOval(Color(0xFF284850), Offset(pond1.x - 84f * zoom, pond1.y - 38f * zoom), Size(168f * zoom, 76f * zoom))
+        val pond2 = toScreen(1910f, 1390f)
+        drawOval(Color(0xFF1C3034), Offset(pond2.x - 95f * zoom, pond2.y - 50f * zoom), Size(190f * zoom, 100f * zoom))
+        drawOval(Color(0xFF254248), Offset(pond2.x - 68f * zoom, pond2.y - 34f * zoom), Size(136f * zoom, 68f * zoom))
 
-    // Dark pixel crop plot accents near Colony Farm
-    val farm = toScreen(1680f, 1420f)
-    for (r in 0..3) {
-        drawRect(Color(0xFF2E4226), Offset(farm.x - 75f * zoom, farm.y + (r * 14f - 28f) * zoom), Size(150f * zoom, 8f * zoom))
-    }
-
-    // Scattered tree canopy pockets
-    for (t in trees) {
-        val sc = toScreen(t.x, t.y)
-        val r = t.r * zoom
-        if (sc.x < -r * 2f || sc.x > size.width + r * 2f || sc.y < -r * 2f || sc.y > size.height + r * 2f) continue
-        drawCircle(Color(0x44000000), r * 1.05f, Offset(sc.x + 5f * zoom, sc.y + 6f * zoom))
-        val colTree = when (t.shade) {
-            0 -> Color(0xFF1C2919)
-            1 -> Color(0xFF21311E)
-            else -> Color(0xFF182415)
+        val farm = toScreen(1680f, 1420f)
+        for (r in 0..3) {
+            drawRect(Color(0xFF2E4226), Offset(farm.x - 75f * zoom, farm.y + (r * 14f - 28f) * zoom), Size(150f * zoom, 8f * zoom))
         }
-        val hiTree = Color(0xFF2E4427)
-        drawCircle(colTree, r, sc)
-        drawCircle(hiTree, r * 0.62f, Offset(sc.x - r * 0.18f, sc.y - r * 0.2f))
+
+        for (t in trees) {
+            val sc = toScreen(t.x, t.y)
+            val r = t.r * zoom
+            if (sc.x < -r * 2f || sc.x > size.width + r * 2f || sc.y < -r * 2f || sc.y > size.height + r * 2f) continue
+            drawCircle(Color(0x44000000), r * 1.05f, Offset(sc.x + 5f * zoom, sc.y + 6f * zoom))
+            val colTree = when (t.shade) {
+                0 -> Color(0xFF1C2919)
+                1 -> Color(0xFF21311E)
+                else -> Color(0xFF182415)
+            }
+            val hiTree = Color(0xFF2E4427)
+            drawCircle(colTree, r, sc)
+            drawCircle(hiTree, r * 0.62f, Offset(sc.x - r * 0.18f, sc.y - r * 0.2f))
+        }
+    } else if (snapshot.activeBiome == LocationBiome.RING) {
+        // Metallic structure bays around Ring outpost so Ring reads unmistakably as an artificial megastructure
+        val outpost = toScreen(1760f, 1430f)
+        drawRect(
+            color = Color(0x334FA8C8),
+            topLeft = Offset(outpost.x - 160f * zoom, outpost.y - 140f * zoom),
+            size = Size(320f * zoom, 280f * zoom),
+            style = Stroke(width = 2.4f),
+        )
     }
-    // Keep unused ref clean if needed
     if (out.x < -99999f) return
 }
 
