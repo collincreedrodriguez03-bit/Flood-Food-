@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.16).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.17).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -1448,27 +1448,22 @@ class GameSimulation(
         return true
     }
 
-    /** Bug 27: Honest cargo summary from actual UNSC transport ship(s) at or nearest to destination. */
+    /** Bug 27 / Build 1.0.17: Honest cargo summary from local UNSC transport at destination only (no fallbacks). */
     fun actualFleetCargoSummaryAt(locationId: String): String {
-        val dest = strategicLocations.firstOrNull { it.id == locationId }
-        val transports = spaceActors.filter {
-            it.alive && it.faction == Faction.UNSC && it.isPersistentShip && it.kind == SpaceActorKind.UNSC_TRANSPORT
-        }
-        val localTransport = if (dest != null) {
-            transports.firstOrNull {
+        val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return "No transport at destination"
+        val localTransport = spaceActors.firstOrNull {
+            it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
+                it.kind == SpaceActorKind.UNSC_TRANSPORT &&
                 WrapMath.distance(it.x, it.y, dest.x, dest.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
-            }
-        } else null
-        val chosen = localTransport ?: transports.firstOrNull()
-        if (chosen == null) return "Escort only (no transport cargo)"
-        val embarked = chosen.cargoUnits
+        } ?: return "No transport at destination"
+        val embarked = localTransport.cargoUnits
         if (embarked.isNotEmpty()) {
             val names = embarked.groupBy { it.displayName }.entries.joinToString(", ") { (k, v) ->
                 if (v.size > 1) "${v.size}× $k" else k
             }
             return "Embarked (${embarked.size}): $names"
         }
-        return chosen.cargoSummary ?: fleetCargoPreview ?: "Empty bay"
+        return "Empty bay"
     }
 
     fun travelToLocation(locationId: String, requireFleetAtDest: Boolean = false): Boolean {
@@ -1488,13 +1483,6 @@ class GameSimulation(
             discoverRingFlood("UNSC scouted ${dest.name} — Flood outbreak discovered!")
         }
 
-        if (playerSpaceVehicles > 0 && dest.owner == LocationOwner.PASSIVE && dest.floodNests == 0) {
-            dest.owner = LocationOwner.UNSC
-            dest.hasPlayerBase = true
-            dest.orbitalDefenseHp = max(dest.orbitalDefenseHp, 200f)
-            deployTransportedAirUnit(UnitSpriteId.FALCON, hqPos.first + 80f, hqPos.second - 110f)
-            addSpaceAlert(dest.id, "UNSC transport landed at ${dest.name} (Falcon air unit docked)", isFlood = false)
-        }
         syncActiveLocationStats()
         return true
     }
@@ -1504,7 +1492,6 @@ class GameSimulation(
         runInSectorState(st, suppressLogs = true, background = true) {
             hqPos = 512f to 2560f
             colonyPos = 1600f to 1600f
-            spawnUnscBuilding(BuildingType.HQ, hqPos.first, hqPos.second)
             spawnPassiveBuilding(UnitSpriteId.BLDG_HOME, Faction.PASSIVE, 1520f, 1520f)
             spawnPassiveBuilding(UnitSpriteId.BLDG_WAREHOUSE, Faction.PASSIVE, 1680f, 1580f)
             spawnVehicle(UnitSpriteId.CIV_SUPPLY_TRUCK, Faction.PASSIVE, 1590f, 1680f)
@@ -3402,7 +3389,8 @@ class GameSimulation(
         loc.infestationPercent = (((infSum + consumedPassiveAssets) / totalInitialPassives.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100)
         loc.ringFloodMass = floodMass
         loc.owner = when {
-            localBodies == 0 && localNests == 0 -> LocationOwner.UNSC
+            localBodies == 0 && localNests == 0 && loc.hasPlayerBase -> LocationOwner.UNSC
+            localBodies == 0 && localNests == 0 -> loc.owner.takeUnless { it == LocationOwner.FLOOD_HELD } ?: LocationOwner.PASSIVE
             loc.infestationPercent >= 100 || (!loc.hasPlayerBase && localBodies > 0 && loc.floodDiscovered) -> LocationOwner.FLOOD_HELD
             loc.floodDiscovered -> LocationOwner.CONTESTED
             else -> LocationOwner.PASSIVE

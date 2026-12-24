@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.16` (`versionName = "1.0.16"`, `versionCode = 1016`)
+**Current Version:** `Build 1.0.17` (`versionName = "1.0.17"`, `versionCode = 1017`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -67,7 +67,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > flood_food_bug44_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.16`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Staff / Save / Continue), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.17`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Staff / Save / Continue), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -76,6 +76,6 @@ Include: Build version (`Build 1.0.16`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.16 + code fault audit & stability (save/continue, fixed timestep, seed, list caps, alignment fixes)
+   Build 1.0.17 — Part 2 truth fixes (no free travel rewards, local-only cargo summary truth)
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

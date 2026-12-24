@@ -553,12 +553,13 @@ class GameSimulationTest {
         assertTrue(sim.reinforceOrbitalDefense(SpaceCatalog.ID_JUNGLE))
         assertEquals(290f, jungle.orbitalDefenseHp, 0.01f)
 
-        // Landing on passive Frozen Planet with fleet deploys a real Falcon air unit hovering on air layer
+        // Build 1.0.17 truth fix: traveling to passive Frozen Planet grants NO free Falcon/owner/base/orbital HP
         assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
-        val falcon = sim.entities.firstOrNull { it.spriteId == UnitSpriteId.FALCON }
-        assertNotNull("Transport landing must deploy Falcon air unit", falcon)
-        // Clear any leftover starting ships only? No, keep fleet active; verify Falcon hovers near Airpad
-        val x0 = falcon!!.x
+        assertEquals(null, sim.entities.firstOrNull { it.spriteId == UnitSpriteId.FALCON })
+
+        // Explicitly deploying a Falcon air unit verifies smooth hover-orbit drift on the air layer
+        val falcon = sim.deployTransportedAirUnit(UnitSpriteId.FALCON, sim.hqPos.first + 80f, sim.hqPos.second - 110f)
+        val x0 = falcon.x
         val y0 = falcon.y
         repeat(40) { sim.tick(0.05f) } // 2s idle hover-orbit around Airpad
         assertTrue("Air unit should smoothly hover-orbit near dock when idle", falcon.x != x0 || falcon.y != y0)
