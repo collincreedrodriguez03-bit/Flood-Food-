@@ -94,6 +94,7 @@ import com.example.game.sim.GamePhase
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
 import com.example.game.sim.LocationBiome
+import com.example.game.sim.LocationOwner
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.ui.theme.AlertAmber
@@ -299,10 +300,14 @@ fun GameHudScreen(
                         LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}")
                         LogisticsPill(
                             "GLB",
-                            "${snap.globalInfestationPercent}%",
+                            if (snap.floodDiscovered) "${snap.globalInfestationPercent}%" else "?%",
                             infColor,
                             onClick = { showInfestationHelp = true },
-                            a11yLabel = "Global infestation ${snap.globalInfestationPercent} percent, stage ${if (snap.floodDiscovered) snap.effectiveFloodStage.label else "Scouting"}. Tap to explain.",
+                            a11yLabel = if (snap.floodDiscovered) {
+                                "Global infestation ${snap.globalInfestationPercent} percent, stage ${snap.effectiveFloodStage.label}. Tap to explain."
+                            } else {
+                                "Global infestation unscanned. Tap to explain."
+                            },
                             testTag = "hud_global_inf_pill",
                         )
                         LogisticsPill(
@@ -510,11 +515,18 @@ fun GameHudScreen(
                                     .border(1.dp, MetalBorder, MaterialTheme.shapes.small),
                             ) {
                                 Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    val activeWorld = snap.spaceState.locations.firstOrNull { it.id == snap.spaceState.activeLocationId }
+                                    val onFloodHeldOrRingThreat = snap.floodDiscovered && (
+                                        activeWorld?.owner == LocationOwner.FLOOD_HELD ||
+                                            (snap.activeBiome == LocationBiome.RING && (snap.floodNests > 0 || snap.floodBodies > 0))
+                                        )
                                     val pacingObjective = when {
                                         !snap.floodDiscovered ->
                                             "Build base, protect civilians, scout space."
                                         snap.spaceState.actors.any { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } ->
                                             "Intercept incoming pods & defend city."
+                                        onFloodHeldOrRingThreat ->
+                                            "Scout, defend fleet, and attack Flood nests & bodies."
                                         snap.floodNests > 0 && snap.playerBuildings < 4 ->
                                             "Build base, claim colony & staff Mines."
                                         snap.floodNests > 0 && snap.unscArmyCount < 6 ->
@@ -1144,7 +1156,11 @@ private fun InfestationHelpDialog(
                         Icon(Icons.Filled.Close, contentDescription = "Close infestation info", tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
-                EndStatRow("Global % (4-world avg)", "${snapshot.globalInfestationPercent}%", UnscOliveBright)
+                EndStatRow(
+                    "Global % (4-world avg)",
+                    if (snapshot.floodDiscovered) "${snapshot.globalInfestationPercent}%" else "?% (unscanned)",
+                    UnscOliveBright,
+                )
                 Text(worldBreakdown, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 EndStatRow("Local % (${snapshot.activeSectorName})", "${snapshot.infestationPercent}%", if (snapshot.infestationPercent > 0) FloodToxic else PassiveBlue)
                 if (selectedWorld != null && selectedWorld.id != snapshot.spaceState.activeLocationId) {
@@ -1152,17 +1168,15 @@ private fun InfestationHelpDialog(
                     val selColor = if (selectedWorld.floodDiscovered && selectedWorld.infestationPercent > 0) FloodToxic else MaterialTheme.colorScheme.onSurfaceVariant
                     EndStatRow("Selected World (${selectedWorld.name})", selValue, selColor)
                 }
-                EndStatRow(
-                    "Active Threat Stage",
-                    if (snapshot.floodDiscovered) snapshot.effectiveFloodStage.label else "Scouting (none detected)",
-                    if (snapshot.floodDiscovered) AlertAmber else UnscOliveBright,
-                )
                 if (snapshot.floodDiscovered) {
+                    EndStatRow("Active Threat Stage", snapshot.effectiveFloodStage.label, AlertAmber)
                     EndStatRow("Flood Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
+                    EndStatRow("Stage Third (Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
                 } else {
-                    EndStatRow("Flood Mass (next wave)", "No local threat detected", MaterialTheme.colorScheme.onSurfaceVariant)
+                    EndStatRow("Active Threat Stage", "Unscanned", MaterialTheme.colorScheme.onSurfaceVariant)
+                    EndStatRow("Flood Mass (next wave)", "Masked (unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
+                    EndStatRow("Stage Third (Global %)", "? (Unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                EndStatRow("Stage Third (Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
                 Text(
                     text = "• Global % averages all 4 worlds.\n• Local % counts converted assets in the active sector only.\n• Flood Mass grows ONLY from consumption & successful attacks — never from time.",
                     style = MaterialTheme.typography.labelSmall,

@@ -266,11 +266,15 @@ fun SpaceOverlayHud(
                                 Text(
                                     text = selected.name.uppercase(),
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = when (selected.owner) {
-                                        LocationOwner.FLOOD_HELD -> FloodToxic
-                                        LocationOwner.CONTESTED -> AlertAmber
-                                        LocationOwner.UNSC -> UnscOliveBright
-                                        LocationOwner.PASSIVE -> PassiveBlue
+                                    color = if (!selected.floodDiscovered) {
+                                        PassiveBlue
+                                    } else {
+                                        when (selected.owner) {
+                                            LocationOwner.FLOOD_HELD -> FloodToxic
+                                            LocationOwner.CONTESTED -> AlertAmber
+                                            LocationOwner.UNSC -> UnscOliveBright
+                                            LocationOwner.PASSIVE -> PassiveBlue
+                                        }
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -279,7 +283,11 @@ fun SpaceOverlayHud(
                                 }
                             }
                             Text(
-                                text = "${selected.biome.label} · ${selected.owner.label} · Def ${selected.orbitalDefenseHp.toInt()}/${selected.orbitalDefenseMaxHp.toInt()}",
+                                text = if (!selected.floodDiscovered) {
+                                    "${selected.biome.label} · UNSCANNED"
+                                } else {
+                                    "${selected.biome.label} · ${selected.owner.label} · Def ${selected.orbitalDefenseHp.toInt()}/${selected.orbitalDefenseMaxHp.toInt()}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -447,21 +455,25 @@ fun InfestationThirdsMeter(
             .then(clickMod)
             .border(1.5.dp, accent.copy(alpha = pulseAlpha), MaterialTheme.shapes.extraSmall)
             .semantics(mergeDescendants = true) {
-                stateDescription = "Global infestation $percent percent, stage $stageLabel, third ${third.rangeLabel}"
+                stateDescription = if (floodDiscovered) {
+                    "Global infestation $percent percent, stage $stageLabel, third ${third.rangeLabel}"
+                } else {
+                    "Global infestation unscanned"
+                }
             }
             .testTag("global_infestation_thirds_meter"),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "GLOBAL $percent% · ▸$stageLabel",
+                    text = if (floodDiscovered) "GLOBAL $percent% · ▸$stageLabel" else "GLOBAL ?% · ▸SCOUTING",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = accent,
                     maxLines = 1,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = third.rangeLabel,
+                        text = if (floodDiscovered) third.rangeLabel else "?%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -476,16 +488,16 @@ fun InfestationThirdsMeter(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                val p = percent.coerceIn(0, 100)
+                val p = if (floodDiscovered) percent.coerceIn(0, 100) else 0
                 val seg1 = (p / 33f).coerceIn(0f, 1f)
                 val seg2 = ((p - 33) / 33f).coerceIn(0f, 1f)
                 val seg3 = ((p - 66) / 34f).coerceIn(0f, 1f)
-                ThirdSegment(seg1, UnscOliveBright.copy(alpha = if (third == InfestationThird.FERAL) pulseAlpha else 0.85f), Modifier.weight(1f))
-                ThirdSegment(seg2, AlertAmber.copy(alpha = if (third == InfestationThird.HIVE_PODS) pulseAlpha else 0.85f), Modifier.weight(1f))
-                ThirdSegment(seg3, FloodToxic.copy(alpha = if (third == InfestationThird.FLOOD_WORLD) pulseAlpha else 0.85f), Modifier.weight(1f))
+                ThirdSegment(seg1, UnscOliveBright.copy(alpha = if (floodDiscovered && third == InfestationThird.FERAL) pulseAlpha else 0.85f), Modifier.weight(1f))
+                ThirdSegment(seg2, AlertAmber.copy(alpha = if (floodDiscovered && third == InfestationThird.HIVE_PODS) pulseAlpha else 0.85f), Modifier.weight(1f))
+                ThirdSegment(seg3, FloodToxic.copy(alpha = if (floodDiscovered && third == InfestationThird.FLOOD_WORLD) pulseAlpha else 0.85f), Modifier.weight(1f))
             }
             Text(
-                text = third.behaviorNote + if (onClick != null) " · Tap for info" else "",
+                text = (if (floodDiscovered) third.behaviorNote else "Unscanned sector telemetry") + if (onClick != null) " · Tap for info" else "",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

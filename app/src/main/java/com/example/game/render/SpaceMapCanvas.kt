@@ -295,11 +295,15 @@ fun SpaceMapCanvas(
                 drawCircle(Color(0xFFF2B63D), 2.5f, rallyPos)
             }
 
-            val nameColor = when (loc.owner) {
-                LocationOwner.FLOOD_HELD -> Color(0xFF9BFF5A)
-                LocationOwner.CONTESTED -> Color(0xFFF2B63D)
-                LocationOwner.UNSC -> Color(0xFFB4CC82)
-                LocationOwner.PASSIVE -> Color(0xFFCDE0E8)
+            val nameColor = if (!loc.floodDiscovered) {
+                Color(0xFFCDE0E8)
+            } else {
+                when (loc.owner) {
+                    LocationOwner.FLOOD_HELD -> Color(0xFF9BFF5A)
+                    LocationOwner.CONTESTED -> Color(0xFFF2B63D)
+                    LocationOwner.UNSC -> Color(0xFFB4CC82)
+                    LocationOwner.PASSIVE -> Color(0xFFCDE0E8)
+                }
             }
             val measured = textMeasurer.measure(
                 text = loc.name,
@@ -444,7 +448,7 @@ private fun DrawScope.drawStrategicLocation(
 ) {
     val r = (if (loc.biome == LocationBiome.RING) 34f else 38f) * scale.coerceAtLeast(0.75f)
 
-    if (loc.owner == LocationOwner.FLOOD_HELD) {
+    if (loc.floodDiscovered && loc.owner == LocationOwner.FLOOD_HELD) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(Color(0x997BE83A), Color(0x556B3E61), Color.Transparent),
@@ -454,12 +458,12 @@ private fun DrawScope.drawStrategicLocation(
             radius = r * (2.1f + pulse * 0.3f),
             center = pos,
         )
-    } else if (loc.owner == LocationOwner.CONTESTED) {
+    } else if (loc.floodDiscovered && loc.owner == LocationOwner.CONTESTED) {
         drawCircle(Color(0x33F2B63D), r * 1.48f, pos)
     }
 
-    // Orbital defense perimeter arc when online
-    if (loc.orbitalDefenseHp > 0f && loc.owner != LocationOwner.FLOOD_HELD) {
+    // Orbital defense perimeter arc when online and scanned
+    if (loc.floodDiscovered && loc.orbitalDefenseHp > 0f && loc.owner != LocationOwner.FLOOD_HELD) {
         drawCircle(
             color = Color(0x667BE8F8),
             radius = r + 10f,

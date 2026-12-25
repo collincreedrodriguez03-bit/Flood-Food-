@@ -1,6 +1,6 @@
 {
   "name": "Flood Food",
-  "description": "2D flat top-down pixel RTS survival prototype — Build 1.0.17",
+  "description": "2D flat top-down pixel RTS survival prototype — Build 1.0.18",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.17).
+ * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.18).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -1858,10 +1858,7 @@ class GameSimulation(
                 t.infestationPercent = (t.infestationPercent - 12).coerceAtLeast(0)
                 addSpaceAlert(t.id, "${actor.label} bombarded ${t.name} orbit!", isFlood = false)
             } else if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_TRANSPORT && t.owner == LocationOwner.PASSIVE) {
-                t.owner = LocationOwner.UNSC
-                t.hasPlayerBase = true
-                t.orbitalDefenseHp = (t.orbitalDefenseHp + 110f).coerceAtMost(t.orbitalDefenseMaxHp)
-                addSpaceAlert(t.id, "${actor.label} docked & claimed ${t.name}!", isFlood = false)
+                addSpaceAlert(t.id, "${actor.label} docked in ${t.name} orbit", isFlood = false)
             }
             actor.orderType = SpaceOrderType.HOLD
             actor.targetLocationId = null
@@ -3411,7 +3408,8 @@ class GameSimulation(
             .sumOf { if (it.isInfestedConversion) 1.0 else it.infestationProgress.toDouble() }
         loc.infestationPercent = (((infSum + ringState.consumedPassiveAssets) / ringState.totalInitialPassives.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100)
         loc.owner = when {
-            localBodies == 0 && localNests == 0 -> LocationOwner.UNSC
+            localBodies == 0 && localNests == 0 && loc.hasPlayerBase -> LocationOwner.UNSC
+            localBodies == 0 && localNests == 0 -> loc.owner.takeUnless { it == LocationOwner.FLOOD_HELD } ?: LocationOwner.PASSIVE
             loc.infestationPercent >= 100 -> LocationOwner.FLOOD_HELD
             loc.floodDiscovered -> LocationOwner.CONTESTED
             else -> LocationOwner.PASSIVE
@@ -3536,10 +3534,15 @@ class GameSimulation(
             else -> floodStage
         }
 
+        val onFloodHeldOrRingThreat = anyFloodDiscovered && (
+            activeLoc?.owner == LocationOwner.FLOOD_HELD ||
+                (activeLocationId == SpaceCatalog.ID_RING && (floodNests > 0 || floodBodies > 0))
+            )
         val objectiveAlert = when {
             !anyFloodDiscovered -> "Build base, protect civilians, scout space."
             cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging Flood!"
             spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Flood pod!"
+            onFloodHeldOrRingThreat -> "Scout, defend, and attack Flood nests & bodies on Ring."
             infested > 0 -> "Defend city — ${effectiveStage.label} spreading ($infested infested)"
             floodNests > 0 -> "${effectiveStage.label} nest active — do NOT send lone Marines"
             strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "${effectiveStage.label} on Ring — intercept pods / assault Ring!"
@@ -3550,10 +3553,14 @@ class GameSimulation(
         entities.firstOrNull { it.alive && it.buildingType == BuildingType.HQ }?.let { hqPos = it.x to it.y }
 
         val globalInfestPct = if (strategicLocations.isEmpty()) infestPct else {
-            val activeOverride = strategicLocations.sumOf { loc ->
-                if (loc.id == activeLocationId) infestPct else loc.infestationPercent
+            val knownSum = strategicLocations.sumOf { loc ->
+                when {
+                    loc.id == activeLocationId -> infestPct
+                    loc.floodDiscovered -> loc.infestationPercent
+                    else -> 0
+                }
             }
-            (activeOverride / strategicLocations.size).coerceIn(0, 100)
+            (knownSum / strategicLocations.size).coerceIn(0, 100)
         }
         val infestThird = InfestationThird.fromPercent(globalInfestPct)
 
