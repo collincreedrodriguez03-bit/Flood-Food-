@@ -926,8 +926,14 @@ class GameViewModel : ViewModel() {
         syncSnapshot()
     }
 
-    fun staffBuildingMinus(buildingId: Int) {
-        val result = sim.staffBuildingMinus(buildingId)
+    fun staffBuildingMinus(buildingId: Int, setAutoOff: Boolean = false) {
+        val result = sim.staffBuildingMinus(buildingId, setAutoOff)
+        showToast(result.reason)
+        syncSnapshot()
+    }
+
+    fun demolishBuilding(buildingId: Int) = safeSimCall("demolish_building") {
+        val result = sim.demolishBuilding(buildingId)
         showToast(result.reason)
         syncSnapshot()
     }

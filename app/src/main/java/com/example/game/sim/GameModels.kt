@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.20"
+    const val BUILD_VERSION = "Build 1.0.21"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -182,13 +182,15 @@ object PlaceholderTuning {
     const val CIV_SPAWN_INTERVAL_SEC = 45f // [PH] base 45s per civilian
     const val CIV_SPAWN_REDUCTION_PER_HABITAT_SEC = 3f // [PH] -3s per galaxy Habitat
     const val CIV_SPAWN_MIN_INTERVAL_SEC = 20f // [PH] floor 20s per civilian
+    const val CIVILIAN_MANUAL_HOLD_SEC = 30f // [PH] manual civilian move blocks auto-staff recall for 30s
+    const val DEMOLISH_REFUND_RATE = 0.5f // [PH] 50% Supply refund (and 50% Credit if building cost Credit)
     const val ELITE_UNLOCK_TIME_SEC = 480f // [PH] 8:00 elapsed unlocks elites if Hive not discovered
     const val MINE_SUPPLY_PER_STAFF_PER_SEC = 0.85f // [PH] 1.70/s w/ 2 staff (~102/min)
     const val MINE_CREDIT_PER_STAFF_PER_SEC = 0.28f // [PH] 0.56/s w/ 2 staff (~33.6/min)
     const val MINE_UNSTAFFED_TRICKLE = 0f // Build 1.0.19: unstaffed Mine MUST produce 0
     const val CLAIMED_PASSIVE_SUPPLY_PER_STAFF = 0.70f // [PH] slowed for 15-20 min pacing
-    const val HQ_SUPPLY_TRICKLE = 0.15f // [PH] HQ staffed only (0 if unstaffed)
-    const val HQ_CREDIT_TRICKLE = 0.08f // [PH] HQ staffed only (0 if unstaffed)
+    const val HQ_SUPPLY_TRICKLE = 0f // Build 1.0.21: hidden HQ trickles removed
+    const val HQ_CREDIT_TRICKLE = 0f // Build 1.0.21: hidden HQ trickles removed
     const val MAX_PRODUCTION_QUEUE = 5
 
     /** Paired diminishing bonus for a specific 1-based Habitat index: +7/+7/+6/+6/+5/+5/+4+. */
@@ -253,6 +255,20 @@ enum class StaffPriority(val label: String) {
     NORMAL("Normal"),
     OFF("Off"),
 }
+
+data class DemolishResult(
+    val removed: Boolean,
+    val supplyRefund: Int,
+    val creditRefund: Int,
+    val releasedWorkers: Int,
+    val reason: String,
+)
+
+data class LocalPowerState(
+    val produced: Int,
+    val used: Int,
+    val pausedBuildingIds: Set<Int>,
+)
 
 data class CargoItemInfo(
     val id: Int,
@@ -338,6 +354,7 @@ data class SimEntity(
     var cargoCapacity: Int = 0,
     var isAirDocked: Boolean = false,
     var staffPriority: StaffPriority = StaffPriority.NORMAL,
+    var manualHoldTimerSec: Float = 0f, // Build 1.0.21 [PH]: manual civilian move hold (blocks auto-staff)
     var alive: Boolean = true,
 ) {
     val canPlayerSelect: Boolean
@@ -449,6 +466,11 @@ data class SelectedBuildingInfo(
     val civSpawnIntervalSec: Float? = null,
     val nextHabitatCapBonus: Int? = null,
     val lockedReasonBySprite: Map<UnitSpriteId, String> = emptyMap(),
+    // Build 1.0.21 demolish & refund preview
+    val canDemolish: Boolean = true,
+    val demolishBlockedReason: String? = null,
+    val demolishSupplyRefund: Int = 0,
+    val demolishCreditRefund: Int = 0,
 )
 
 data class SimSnapshot(

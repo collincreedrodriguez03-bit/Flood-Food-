@@ -243,10 +243,11 @@ class Build1016StabilityTest {
         sim.entities.removeAll { !it.alive }
         val soleCiv = allCivs.first()
         soleCiv.assignedBuildingId = mine.id
+        // Keep Reactor/HQ OFF during earn wait so Build 1.0.21 deadlock rebalance does not move soleCiv off Mine early
+        sim.entities.filter { it.isAnyPlayerBuilding && it.id != mine.id }.forEach { it.staffPriority = com.example.game.sim.StaffPriority.OFF }
 
-        // Earn resources honestly via staffed Mine/HQ economy before placing a second Mine
-        repeat(600) { sim.tick(PlaceholderTuning.FIXED_TIMESTEP_SEC) }
-        val newMine = sim.placeBuilding(BuildingType.MINE, sim.hqPos.first + 192f, sim.hqPos.second - 192f)!!
+        // Spawn second Mine directly to isolate staffBuildingPlus steal messaging from Build 1.0.21 power-cap placement gate
+        val newMine = sim.spawnUnscBuilding(BuildingType.MINE, sim.hqPos.first + 192f, sim.hqPos.second - 192f)
 
         val res = sim.staffBuildingPlus(newMine.id)
         assertEquals(1, res.changed)

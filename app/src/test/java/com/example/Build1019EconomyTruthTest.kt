@@ -164,8 +164,8 @@ class Build1019EconomyTruthTest {
         assertEquals(0, counts[vehFac.id] ?: 0)
         assertEquals(0, counts[airpad.id] ?: 0)
 
-        // Manual unassign on Mine MUST set OFF and prevent auto-staff from immediately grabbing worker back!
-        val minus = sim.staffBuildingMinus(mine.id)
+        // Explicit AUTO OFF unassign (long-press Staff −) sets OFF and prevents auto-staff from grabbing worker back!
+        val minus = sim.staffBuildingMinus(mine.id, setAutoOff = true)
         assertEquals(-1, minus.changed)
         assertEquals(StaffPriority.OFF, mine.staffPriority)
         repeat(60) { sim.tick(0.05f) } // 3s -> auto-staff runs multiple times

@@ -11,7 +11,7 @@ import org.json.JSONObject
  * Explicitly rejects unsupported schema versions or malformed JSON instead of silently dropping state.
  */
 object GameSaveCodec {
-    const val SAVE_SCHEMA_VERSION = 2
+    const val SAVE_SCHEMA_VERSION = 3
 
     data class PersistedSectorData(
         val id: String,
@@ -276,6 +276,7 @@ object GameSaveCodec {
         put("cargoCapacity", e.cargoCapacity)
         put("isAirDocked", e.isAirDocked)
         put("staffPriority", e.staffPriority.name)
+        put("manualHoldTimerSec", e.manualHoldTimerSec.toDouble())
         put("alive", e.alive)
     }
 
@@ -332,6 +333,7 @@ object GameSaveCodec {
             isAirDocked = o.getBoolean("isAirDocked"),
             staffPriority = o.optString("staffPriority", StaffPriority.NORMAL.name)
                 .let { raw -> StaffPriority.entries.firstOrNull { it.name == raw } ?: StaffPriority.NORMAL },
+            manualHoldTimerSec = o.optDouble("manualHoldTimerSec", 0.0).toFloat().coerceAtLeast(0f),
             alive = o.getBoolean("alive"),
         )
     }

@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.20` (`versionName = "1.0.20"`, `versionCode = 1020`)
+**Current Version:** `Build 1.0.21` (`versionName = "1.0.21"`, `versionCode = 1021`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -28,7 +28,8 @@ Planet and Space share unified RTS controls; only the layer and unit types diffe
 - **Strategic Destinations:** 4 spread-out destinations only — **Frozen**, **Desert**, **Jungle** planets + **Ring Installation**. **Travel / Land (Bug 27):** requires a ship physically at the destination (otherwise orders the fleet to fly there first with **SEND FLEET**), shows the real embarked cargo manifest, and transitions with a 2-second fade.
 
 ### HUD & Accessibility
-- **Slim Top Bar:** Resources (`SUP` galaxy, `L.PWR` local, `CIV current/cap • idle idle • working work`, `SPN*` spawn time `[PH]`, `CR*` galaxy, `GLB`, `LOC`, `ARMY`/`FLEET`), **LOG** toggle (closed by default), **SPACE/PLANET** switch, Settings, Pause.
+- **Slim Top Bar:** Resources in strict order (`SUP` builds structures & basic units, `CR*` elites/special/HQ `[PH]`, `L.PWR` local `Used/Cap`, `CIV current/cap • idle idle • work work`, `SPN*` spawn time `[PH]`, `GLB`, `LOC`, `ARMY`/`FLEET`), **LOG** toggle (closed by default), **SPACE/PLANET** switch, Settings, Pause.
+- **Simple Economy & Demolish (Build 1.0.21):** Select any player building → **DEMOLISH** → **CONFIRM** (`50% Supply [PH]`, `50% Credit [PH]` only if building cost Credit; staff become idle local civilians; only HQ cannot be demolished). Local Power is `Used/Cap` only (never negative); placement blocked with `NEED REACTOR +X`; over-cap pauses lowest priority only (`Airpad > Vehicle Factory > Barracks > Mine`). Tap **Staff −** unassigns with `30s HOLD [PH]` keeping `AUTO ON`; long-press **Staff −** (or explicit `OFF`) sets `AUTO OFF`; **Staff +** restores `AUTO ON`.
 - **Infestation Clarity:** **Global %** (mean across all 4 worlds), **Local %** (active sector), **Flood Mass** (wave trigger pool earned strictly from consumption/hits), and **Stage Third** (`0–33%` Feral · `34–66%` Hive / Pods · `67–100%` Flood Planet) are labeled separately. Tap the `GLB` / `LOC` pills or the infestation meter for a live breakdown popup, and see **How to Play**.
 - **Accessibility:** Minimum **48.dp** touch targets on primary dock, contextual commands, filter chips, build cards, and corner toggles; icon + label + border/check selected indicators (never color-only); content descriptions on icons, previews, and minimap.
 - **Developer Mode (Default OFF):** Coordinates, touch points, arena grid, FPS readout, and raw `[TAG]`/timestamp event-log annotations are hidden behind **Settings → Developer Mode**.
@@ -67,7 +68,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > flood_food_bug44_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.20`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Staff / Save / Continue), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.21`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `flood_food_bug44_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -76,6 +77,6 @@ Include: Build version (`Build 1.0.20`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.20 — Next Habitat +X, spawn 45s-3s/Hab (min 20s) [PH], elite 8:00 [PH], power-short auto-staff, Reactor naming
+   Build 1.0.21 — Simple economy, building demolish, local Power cap & partial pause, power-deadlock rebalance, Staff − hold vs AUTO OFF, Space box-select fix
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

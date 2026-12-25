@@ -128,8 +128,9 @@ fun GameHudScreen(
     onStartSetRally: (Int) -> Unit,
     onAutoStaff: () -> Unit,
     onStaffPlus: (Int) -> Unit = {},
-    onStaffMinus: (Int) -> Unit = {},
+    onStaffMinus: (Int, Boolean) -> Unit = { _, _ -> },
     onStaffPriority: (Int, StaffPriority) -> Unit = { _, _ -> },
+    onDemolishBuilding: (Int) -> Unit = {},
     onToggleWrapGrid: () -> Unit,
     onToggleEventLog: () -> Unit,
     onToggleObjectiveCard: () -> Unit = {},
@@ -286,12 +287,13 @@ fun GameHudScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LogisticsPill("SUP", "${snap.supply}", AlertAmber, a11yLabel = "Supply ${snap.supply}")
+                        LogisticsPill("SUP", "${snap.supply}", AlertAmber, a11yLabel = "Supply ${snap.supply}, builds structures and basic units")
+                        LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}, elites and headquarters only")
                         LogisticsPill(
                             "L.PWR",
                             "${snap.powerUsed}/${snap.powerProduced}",
                             if (snap.powerUsed <= snap.powerProduced) PassiveBlue else AlertRed,
-                            a11yLabel = "Local ${snap.activeSectorName} power used ${snap.powerUsed} of ${snap.powerProduced}",
+                            a11yLabel = "Local ${snap.activeSectorName} power cap used ${snap.powerUsed} of ${snap.powerProduced}",
                         )
                         LogisticsPill(
                             "CIV",
@@ -305,7 +307,6 @@ fun GameHudScreen(
                             PassiveBlue,
                             a11yLabel = "Civilian spawn interval ${snap.civSpawnIntervalSec.toInt()} seconds placeholder, 45 minus 3 per Habitat minimum 20",
                         )
-                        LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}")
                         LogisticsPill(
                             "GLB",
                             if (snap.floodDiscovered) "${snap.globalInfestationPercent}%" else "?%",
@@ -736,6 +737,7 @@ fun GameHudScreen(
                         onStaffPlus = onStaffPlus,
                         onStaffMinus = onStaffMinus,
                         onStaffPriority = onStaffPriority,
+                        onDemolishBuilding = onDemolishBuilding,
                         modifier = Modifier.displayCutoutPadding().padding(start = 8.dp),
                     )
                 }

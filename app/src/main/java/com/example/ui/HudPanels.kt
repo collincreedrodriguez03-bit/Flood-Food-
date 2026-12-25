@@ -1,9 +1,11 @@
 package com.example.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
@@ -34,7 +37,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -93,7 +99,7 @@ fun BuildMenuStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "BUILD BASE [PH] · Power is LOCAL · Supply/CR*/Civ Cap GALAXY",
+                    text = "BUILD BASE [PH] · Power is LOCAL Used/Cap · Supply builds · CR* elites/HQ",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = UnscOliveBright,
                     maxLines = 1,
@@ -238,6 +244,7 @@ fun BuildGhostBar(
 /**
  * Selected Building production queue + rally point + staff info panel.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SelectedBuildingPanel(
     info: SelectedBuildingInfo,
@@ -251,10 +258,12 @@ fun SelectedBuildingPanel(
     idleCivs: Int = 0,
     assignedCivs: Int = 0,
     onStaffPlus: (Int) -> Unit = { _ -> onAutoStaff() },
-    onStaffMinus: (Int) -> Unit = {},
+    onStaffMinus: (Int, Boolean) -> Unit = { _, _ -> },
     onStaffPriority: (Int, StaffPriority) -> Unit = { _, _ -> },
+    onDemolishBuilding: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var confirmDemolish by remember(info.entityId) { mutableStateOf(false) }
     Surface(
         color = HudScrimStrong,
         shape = MaterialTheme.shapes.small,
@@ -308,30 +317,56 @@ fun SelectedBuildingPanel(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (!info.isPowered) AlertRed else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val autoBadge = if (info.staffPriority == StaffPriority.OFF) "AUTO OFF" else "AUTO ON"
                     if (info.maxStaff > 0) {
                         val slotNote = when {
-                            info.staffPriority == StaffPriority.OFF -> "AUTO OFF · Civs ${idleCivs}i/${assignedCivs}w"
-                            info.staffCount >= info.maxStaff -> "FULL · Civs ${idleCivs} idle / ${assignedCivs} work"
-                            idleCivs == 0 && assignedCivs == 0 -> "NO CIVILIANS — train at HQ"
-                            idleCivs == 0 -> "0 idle · + reassigns from base"
-                            else -> "Civs: $idleCivs idle · $assignedCivs work"
+                            info.staffPriority == StaffPriority.OFF -> "$autoBadge · Staff ${info.staffCount}/${info.maxStaff} · Tap + to enable"
+                            info.staffCount >= info.maxStaff -> "$autoBadge · FULL · Tap − unassign · Hold − OFF"
+                            idleCivs == 0 && assignedCivs == 0 -> "$autoBadge · NO CIVS — spawn at HQ"
+                            idleCivs == 0 -> "$autoBadge · + reassigns · Hold − AUTO OFF"
+                            else -> "$autoBadge · ${idleCivs}i/${assignedCivs}w · Hold − OFF"
                         }
                         Text(
                             text = slotNote,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (info.staffPriority == StaffPriority.OFF || info.staffCount >= info.maxStaff) AlertAmber else UnscOliveBright,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
                 if (info.maxStaff > 0) {
+                    val minusEnabled = info.staffCount > 0
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(
-                            onClick = { onStaffMinus(info.entityId) },
-                            enabled = info.staffCount > 0,
-                            modifier = Modifier.height(48.dp).testTag("building_staff_minus"),
+                        Surface(
+                            color = if (minusEnabled) PanelDark else PanelDark.copy(alpha = 0.45f),
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .border(
+                                    1.dp,
+                                    if (minusEnabled) PanelBorder else PanelBorder.copy(alpha = 0.4f),
+                                    MaterialTheme.shapes.extraSmall,
+                                )
+                                .combinedClickable(
+                                    enabled = minusEnabled,
+                                    onClickLabel = "Unassign 1 worker (keeps AUTO ON, 30s hold)",
+                                    onClick = { onStaffMinus(info.entityId, false) },
+                                    onLongClickLabel = "Unassign 1 worker and set AUTO OFF",
+                                    onLongClick = { onStaffMinus(info.entityId, true) },
+                                )
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "Staff minus. Tap to unassign one worker with 30 second hold keeping auto-staff on. Long press to set auto-staff off."
+                                }
+                                .testTag("building_staff_minus"),
                         ) {
-                            Text("−", style = MaterialTheme.typography.titleSmall)
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    "−",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (minusEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                )
+                            }
                         }
                         OutlinedButton(
                             onClick = { onStaffPlus(info.entityId) },
@@ -344,7 +379,7 @@ fun SelectedBuildingPanel(
                 }
             }
 
-            // Build 1.0.19: Auto-staff priority selector (High / Normal / Off)
+            // Build 1.0.21: Auto-staff priority selector (High / Normal / Off) with explicit AUTO ON/OFF state
             if (info.maxStaff > 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -352,9 +387,9 @@ fun SelectedBuildingPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "AUTO:",
+                        text = if (info.staffPriority == StaffPriority.OFF) "AUTO OFF:" else "AUTO ON:",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (info.staffPriority == StaffPriority.OFF) AlertAmber else UnscOliveBright,
                     )
                     StaffPriority.entries.forEach { prio ->
                         val active = info.staffPriority == prio
@@ -581,6 +616,96 @@ fun SelectedBuildingPanel(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isSettingRally) AlertAmber else UnscOliveBright,
                     )
+                }
+            }
+
+            // Build 1.0.21: Demolish selected player building (50% Supply [PH], 50% Credit only if cost Credit [PH], staff -> idle)
+            val refundLabel = "+${info.demolishSupplyRefund}S" +
+                if (info.demolishCreditRefund > 0) " +${info.demolishCreditRefund}C" else ""
+            if (!info.canDemolish) {
+                Surface(
+                    color = PanelDark.copy(alpha = 0.7f),
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .border(1.dp, PanelBorder, MaterialTheme.shapes.extraSmall)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("building_demolish_blocked"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = AlertAmber, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = info.demolishBlockedReason ?: "CANNOT DEMOLISH",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = AlertAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else if (!confirmDemolish) {
+                OutlinedButton(
+                    onClick = { confirmDemolish = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .semantics {
+                            contentDescription = "Demolish ${info.displayName}, refund $refundLabel placeholder, civilians become idle"
+                        }
+                        .testTag("building_demolish_button"),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null, tint = AlertRed, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "DEMOLISH ($refundLabel [PH])",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = AlertRed,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Surface(
+                    color = Color(0xFF2B1817),
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, AlertRed, MaterialTheme.shapes.extraSmall)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Demolish? $refundLabel [PH] · staff→idle",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = AlertAmber,
+                            maxLines = 1,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    confirmDemolish = false
+                                    onDemolishBuilding(info.entityId)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = VoidSlate),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("building_demolish_confirm"),
+                            ) {
+                                Text("CONFIRM", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { confirmDemolish = false },
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("building_demolish_cancel"),
+                            ) {
+                                Text("CANCEL", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -127,10 +127,10 @@ fun SpaceMapCanvas(
                                     cameraX = latestCamX,
                                     cameraY = latestCamY,
                                 )
-                                val wx1 = WrapMath.wrap(latestCamX + (s.x - size.width * 0.5f) / vp.scaleX, sp.worldWidth)
-                                val wy1 = WrapMath.wrap(latestCamY + (s.y - size.height * 0.5f) / vp.scaleY, sp.worldHeight)
-                                val wx2 = WrapMath.wrap(latestCamX + (e.x - size.width * 0.5f) / vp.scaleX, sp.worldWidth)
-                                val wy2 = WrapMath.wrap(latestCamY + (e.y - size.height * 0.5f) / vp.scaleY, sp.worldHeight)
+                                val wx1 = latestCamX + (s.x - size.width * 0.5f) / vp.scaleX
+                                val wy1 = latestCamY + (s.y - size.height * 0.5f) / vp.scaleY
+                                val wx2 = latestCamX + (e.x - size.width * 0.5f) / vp.scaleX
+                                val wy2 = latestCamY + (e.y - size.height * 0.5f) / vp.scaleY
                                 latestBoxSelect(wx1, wy1, wx2, wy2)
                             }
                             dragStartScreen = null

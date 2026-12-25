@@ -133,10 +133,12 @@ fun HowToPlayScreen(
             }
             item {
                 GuideCard("BASE, ECONOMY & PACING [PLACEHOLDER]", AlertAmber, listOf(
-                    "Start with 120 Supply / 45 Credits — pick your opening structure intentionally (Barracks, Mine, or defense).",
-                    "Civilians staff Mines (Supply + Credits [PH/PROPOSED]), Reactors (Power), and Factories (faster queues).",
-                    "HQ recruits Civilians [PH/PROPOSED] up to Civilian cap. Build Habitats for +4 Civilian cap each.",
-                    "Elite caps [PLACEHOLDER]: Spartan-II (2), Cyclops (4), Vulture (2), Capital ships capped to avoid mass spam.",
+                    "Resource roles: Supply builds structures & basic units (Marine, Warthog, Hornet = 0 Cr). Credit [PH] is for elites, special units & HQ only (HQ = 80 Cr). Civilians provide galaxy cap & auto-staff.",
+                    "Local Power is Used/Cap only (never negative). Placement stops if over cap (NEED REACTOR +X). Over-cap pauses lowest priority only: Airpad > Vehicle Factory > Barracks > Mine.",
+                    "Habitat cap (paired diminishing, galaxy-wide, base 6): +7, +7, +6, +6, +5, +5, then +4 onward (totals: 13, 20, 26, 32, 37, 42, 46, 50).",
+                    "Civilian spawn [PH]: 45s base, −3s per Habitat, minimum 20s. Civilians auto-staff local buildings (tap − unassigns with 30s HOLD & keeps AUTO ON; hold − sets AUTO OFF; manual move gives 30s HOLD).",
+                    "Demolish: Select any player building → DEMOLISH → CONFIRM. Refunds 50% Supply [PH] (and 50% Credit [PH] only if it cost Credit). Staff become idle local civilians; only HQ cannot be demolished.",
+                    "Elite unlocks [PH]: Spartan-II (cap 2), Cyclops (cap 4), Vulture (cap 2) unlock at Hive discovered OR 8:00 elapsed.",
                 ))
             }
             item {
