@@ -342,14 +342,19 @@ fun SpaceOverlayHud(
                                 }
                             }
                             if (space.canControlSpace && selected.floodDiscovered && (selected.floodBodies > 0 || selected.floodNests > 0)) {
+                                val strikeCd = kotlin.math.ceil(space.fleetStrikeCooldownSec).toInt().coerceAtLeast(0)
                                 Button(
                                     onClick = { onFleetStrike(selected.id) },
+                                    enabled = strikeCd == 0,
                                     colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_strike_button"),
                                 ) {
                                     Icon(Icons.Filled.RocketLaunch, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("ORBITAL STRIKE", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text(
+                                        text = if (strikeCd > 0) "STRIKE CD ${strikeCd}s [PH]" else "FLEET STRIKE (REAL SHIP)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
                                 }
                             }
                             if (space.canControlSpace && !isCurrent) {
@@ -359,7 +364,7 @@ fun SpaceOverlayHud(
                                 ) {
                                     Icon(Icons.Filled.LocalShipping, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("SEND CONVOY [PH]", style = MaterialTheme.typography.labelSmall)
+                                    Text("CONVOY (60S/20C [PH])", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                             if (space.canControlSpace && selected.owner != LocationOwner.FLOOD_HELD && selected.orbitalDefenseHp < selected.orbitalDefenseMaxHp) {
@@ -371,21 +376,19 @@ fun SpaceOverlayHud(
                                 }
                             }
                             if (space.canControlSpace) {
-                                val actualCargo = selected.actualCargoSummary
-                                if (actualCargo != null) {
-                                    Text(
-                                        text = "Cargo: $actualCargo",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                    )
-                                }
+                                val actualCargo = selected.actualCargoSummary ?: "No transport at destination"
+                                Text(
+                                    text = "Cargo: $actualCargo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                )
                                 OutlinedButton(
                                     onClick = onRollCargo,
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_cargo_button"),
                                 ) {
                                     Text(
-                                        text = actualCargo?.let { "CARGO: $it" } ?: "CARGO: NONE AT WORLD",
+                                        text = "CARGO: $actualCargo",
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                     )

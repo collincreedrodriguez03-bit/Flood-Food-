@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.21"
+    const val BUILD_VERSION = "Build 1.0.22"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -228,6 +228,13 @@ object PlaceholderTuning {
     const val EMBARK_RADIUS = 72f // [PH] boarding radius around Pelican
     const val AIR_DOCK_RADIUS = 64f // [PH] airpad/HQ docking settle radius
 
+    // Build 1.0.22: paid convoys & real fleet strike cooldown [PH]
+    const val CONVOY_SUPPLY_COST = 60f // [PH] real Supply cost for transport convoy
+    const val CONVOY_CREDIT_COST = 20f // [PH] real Credit cost for transport convoy
+    const val CIV_CONVOY_SUPPLY_COST = 40f // [PH] real Supply cost for civilian convoy
+    const val CIV_CONVOY_CREDIT_COST = 10f // [PH] real Credit cost for civilian convoy
+    const val FLEET_STRIKE_COOLDOWN_SEC = 18f // [PH] cooldown between real fleet strike orders
+
     // Build 1.0.16: fixed-timestep & bounded-list stability caps [PH]
     const val FIXED_TIMESTEP_SEC = 1f / 30f // 30Hz deterministic simulation step independent of frame rate
     const val MAX_SUBSTEPS_PER_FRAME = 4
@@ -244,6 +251,11 @@ sealed class OrbitalOrderResult {
     data class Fired(val tx: Float, val ty: Float, val hits: Int) : OrbitalOrderResult()
     data class Invalid(val reason: String) : OrbitalOrderResult()
 }
+
+data class FleetActionResult(
+    val ok: Boolean,
+    val reason: String,
+)
 
 data class StaffActionResult(
     val changed: Int,
@@ -563,4 +575,7 @@ data class SimSnapshot(
     val eliteUnlockReason: String = "",
     val totalGalaxyHabitats: Int = 0,
     val nextHabitatCapBonus: Int = PlaceholderTuning.HABITAT_BONUS_1_2,
+    // Build 1.0.22: local orbital fleet presence & Space Flood count for victory/salvo truth
+    val hasFleetAtActiveSector: Boolean = false,
+    val totalGlobalSpaceFlood: Int = 0,
 )

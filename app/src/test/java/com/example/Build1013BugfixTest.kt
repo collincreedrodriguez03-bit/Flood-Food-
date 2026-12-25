@@ -178,9 +178,13 @@ class Build1013BugfixTest {
         assertNotNull("Lifted Pelican must exist in Space actors", orbitalPelican)
         assertEquals("Cargo must survive lift to orbit", expectedIds, orbitalPelican!!.cargoUnits.map { it.id }.toSet())
 
-        // Travel to Frozen Planet, land Pelican there, and unload exact cargo inside arena bounds!
+        // Travel to Frozen Planet: Build 1.0.22 blocks landing until Pelican physically arrives in Frozen orbit
         assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
-        assertTrue("Landing orbital Pelican must succeed", sim.landSpaceTransport(orbitalPelican.id))
+        assertFalse("Pelican still in Jungle orbit must NOT teleport-land on Frozen", sim.landSpaceTransport(orbitalPelican.id))
+        val frozenLoc = sim.strategicLocations.first { it.id == SpaceCatalog.ID_FROZEN }
+        orbitalPelican.x = frozenLoc.x + 20f
+        orbitalPelican.y = frozenLoc.y - 20f
+        assertTrue("Landing orbital Pelican inside Frozen orbit must succeed", sim.landSpaceTransport(orbitalPelican.id))
         assertEquals("Fleet count must return to baseline after landing", fleetBefore, sim.playerSpaceVehicles)
 
         val landed = sim.findTransport()

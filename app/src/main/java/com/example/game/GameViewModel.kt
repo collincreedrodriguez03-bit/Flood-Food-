@@ -486,7 +486,11 @@ class GameViewModel : ViewModel() {
             }
             val snap = sim.snapshot()
             if (!snap.hasSpaceFleet) {
-                showToast("NO FLEET IN ORBIT — ORBITAL DOCK REQUIRED [PH]")
+                showToast("NO FLEET IN ORBIT — 0 SHIPS ALIVE [PH]")
+                return@safeSimCall
+            }
+            if (!snap.hasFleetAtActiveSector) {
+                showToast("NO FLEET AT ${snap.activeSectorName.uppercase()} — FLY FLEET TO ORBIT FIRST")
                 return@safeSimCall
             }
             if (!snap.orbitalSupportReady) {
@@ -559,8 +563,8 @@ class GameViewModel : ViewModel() {
 
     fun landTransportFromSpace(spaceActorId: Int? = null) {
         safeSimCall("land_transport") {
-            val ok = sim.landSpaceTransport(spaceActorId)
-            if (ok) {
+            val result = sim.landSpaceTransportWithResult(spaceActorId)
+            if (result.ok) {
                 _uiState.update {
                     it.copy(
                         viewLayer = ViewLayer.PLANET,
@@ -570,9 +574,9 @@ class GameViewModel : ViewModel() {
                         snapshot = sim.snapshot(),
                     )
                 }
-                showToast("PELICAN LANDED NEAR HQ")
+                showToast(result.reason)
             } else {
-                showToast("NO ORBITAL TRANSPORT READY TO LAND")
+                showToast(result.reason)
                 syncSnapshot()
             }
         }
@@ -612,20 +616,14 @@ class GameViewModel : ViewModel() {
     }
 
     fun sendFleetStrike(locationId: String) {
-        if (sim.sendFleetStrike(locationId)) {
-            showToast("ORBITAL STRIKE DISPATCHED")
-        } else {
-            showToast("ORBITAL DOCK REQUIRED [PH]")
-        }
+        val result = sim.sendFleetStrikeWithResult(locationId)
+        showToast(result.reason)
         syncSnapshot()
     }
 
     fun sendTransportConvoy(locationId: String) {
-        if (sim.sendTransportConvoy(locationId)) {
-            showToast("TRANSPORT CONVOY DISPATCHED [PH]")
-        } else {
-            showToast("ORBITAL DOCK REQUIRED [PH]")
-        }
+        val result = sim.sendTransportConvoyWithResult(locationId)
+        showToast(result.reason)
         syncSnapshot()
     }
 
@@ -639,8 +637,8 @@ class GameViewModel : ViewModel() {
     }
 
     fun rollCargoPreview() {
-        val summary = sim.prepareFleetCargoPreview()
-        showToast("CARGO [PH]: $summary")
+        val summary = sim.actualFleetCargoSummaryAt(sim.selectedLocationId ?: sim.activeLocationId)
+        showToast("CARGO: $summary")
         syncSnapshot()
     }
 

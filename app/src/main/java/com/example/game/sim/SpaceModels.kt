@@ -217,6 +217,9 @@ data class SpaceSimSnapshot(
     val selectedSpaceCanLand: Boolean = false,
     // Bug 41 Build 1.0.15: single source of truth stage label for Space meter
     val effectiveFloodStage: FloodStage = FloodStage.FERAL,
+    // Build 1.0.22: real fleet strike cooldown & physical transport landing range block reason
+    val fleetStrikeCooldownSec: Float = 0f,
+    val selectedSpaceLandBlockedReason: String? = null,
 )
 
 object SpaceCatalog {
@@ -309,13 +312,4 @@ object SpaceCatalog {
         )
         return locations to ID_RING
     }
-
-    fun rollRandomCargo(rng: Random): RandomCargoLoad = RandomCargoLoad(
-        marines = 1 + rng.nextInt(3),
-        civilians = 2 + rng.nextInt(4),
-        supply = 80 + rng.nextInt(120),
-        powerKit = 15 + rng.nextInt(25),
-        credits = 40 + rng.nextInt(80),
-        buildings = listOf("HQ Kit", "Mine", "Reactor").take(1 + rng.nextInt(3)),
-    )
 }

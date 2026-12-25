@@ -797,10 +797,15 @@ fun GameHudScreen(
                                 testTag = "cmd_embark",
                             )
                         }
-                        // Bug 44: Space transport Land + Unload action with cargo count
-                        if (inSpace && snap.spaceState.selectedSpaceCanLand) {
+                        // Bug 44 / Build 1.0.22: Space transport Land + Unload action with physical orbit range truth
+                        if (inSpace && (snap.spaceState.selectedSpaceCanLand || snap.spaceState.selectedSpaceLandBlockedReason != null)) {
+                            val landLabel = when {
+                                snap.spaceState.selectedSpaceLandBlockedReason != null -> "Land (Far)"
+                                snap.spaceState.selectedSpaceCargoCount > 0 -> "Land (${snap.spaceState.selectedSpaceCargoCount})"
+                                else -> "Land"
+                            }
                             DockActionChip(
-                                label = if (snap.spaceState.selectedSpaceCargoCount > 0) "Land (${snap.spaceState.selectedSpaceCargoCount})" else "Land",
+                                label = landLabel,
                                 icon = Icons.Filled.Public,
                                 selected = false,
                                 onClick = onLandTransport,
@@ -856,6 +861,7 @@ fun GameHudScreen(
                             val orbLabel = when {
                                 state.mode == InteractionMode.ORBITAL_SUPPORT -> "Cancel Orb"
                                 !snap.hasSpaceFleet -> "No Fleet"
+                                !snap.hasFleetAtActiveSector -> "Fleet Away"
                                 snap.orbitalSupportReady -> "Orbital"
                                 else -> "Orb ${kotlin.math.ceil(snap.orbitalSupportCooldownSec).toInt().coerceAtLeast(1)}s"
                             }

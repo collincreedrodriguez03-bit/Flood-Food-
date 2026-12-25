@@ -345,8 +345,8 @@ class Build1021EconomyDemolishTest {
 
         val v3Json = sim.saveToJson()
         val obj = JSONObject(v3Json)
-        assertEquals(3, GameSaveCodec.SAVE_SCHEMA_VERSION)
-        assertEquals(3, obj.getInt("schemaVersion"))
+        assertTrue(GameSaveCodec.SAVE_SCHEMA_VERSION >= 3)
+        assertEquals(GameSaveCodec.SAVE_SCHEMA_VERSION, obj.getInt("schemaVersion"))
 
         val reloadedV3 = GameSimulation()
         reloadedV3.loadFromJson(v3Json)

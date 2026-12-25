@@ -11,7 +11,7 @@ import org.json.JSONObject
  * Explicitly rejects unsupported schema versions or malformed JSON instead of silently dropping state.
  */
 object GameSaveCodec {
-    const val SAVE_SCHEMA_VERSION = 3
+    const val SAVE_SCHEMA_VERSION = 4
 
     data class PersistedSectorData(
         val id: String,
@@ -28,6 +28,7 @@ object GameSaveCodec {
         val hqPos: Pair<Float, Float>,
         val colonyPos: Pair<Float, Float>,
         val nestPos: Pair<Float, Float>,
+        val spacePodInfestationPct: Int = 0,
     )
 
     data class PersistedGameState(
@@ -71,6 +72,8 @@ object GameSaveCodec {
         val spaceActors: List<SpaceActor>,
         val spaceAlerts: List<SpaceAlert>,
         val sectorStates: List<PersistedSectorData>,
+        val spacePodInfestationPct: Int = 0,
+        val fleetStrikeCooldownSec: Float = 0f,
     )
 
     fun encode(state: PersistedGameState): String {
@@ -99,6 +102,8 @@ object GameSaveCodec {
         root.put("totalInitialPassives", state.totalInitialPassives)
         root.put("consumedPassiveAssets", state.consumedPassiveAssets)
         root.put("orbitalSupportCooldownSec", state.orbitalSupportCooldownSec.toDouble())
+        root.put("fleetStrikeCooldownSec", state.fleetStrikeCooldownSec.toDouble())
+        root.put("spacePodInfestationPct", state.spacePodInfestationPct)
         root.put("cityHelpAlertCooldownSec", state.cityHelpAlertCooldownSec.toDouble())
         root.put("cityHelpAlertActive", state.cityHelpAlertActive)
         if (state.fleetCargoPreview != null) root.put("fleetCargoPreview", state.fleetCargoPreview)
@@ -139,6 +144,7 @@ object GameSaveCodec {
             obj.put("colonyY", sec.colonyPos.second.toDouble())
             obj.put("nestX", sec.nestPos.first.toDouble())
             obj.put("nestY", sec.nestPos.second.toDouble())
+            obj.put("spacePodInfestationPct", sec.spacePodInfestationPct)
             sectorsArr.put(obj)
         }
         root.put("sectorStates", sectorsArr)
@@ -177,6 +183,7 @@ object GameSaveCodec {
                         hqPos = obj.getDouble("hqX").toFloat() to obj.getDouble("hqY").toFloat(),
                         colonyPos = obj.getDouble("colonyX").toFloat() to obj.getDouble("colonyY").toFloat(),
                         nestPos = obj.getDouble("nestX").toFloat() to obj.getDouble("nestY").toFloat(),
+                        spacePodInfestationPct = obj.optInt("spacePodInfestationPct", 0),
                     ),
                 )
             }
@@ -222,6 +229,8 @@ object GameSaveCodec {
             spaceActors = decodeSpaceActors(root.getJSONArray("spaceActors")),
             spaceAlerts = decodeSpaceAlerts(root.getJSONArray("spaceAlerts")),
             sectorStates = sectors,
+            spacePodInfestationPct = root.optInt("spacePodInfestationPct", 0),
+            fleetStrikeCooldownSec = root.optDouble("fleetStrikeCooldownSec", 0.0).toFloat(),
         )
     }
 

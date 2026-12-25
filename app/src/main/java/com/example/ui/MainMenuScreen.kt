@@ -295,7 +295,7 @@ fun MainMenuScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Build 1.0.21 · Original pixel art · Unified Planet & Space RTS Controls",
+                    text = "Build 1.0.22 · Original pixel art · Unified Planet & Space RTS Controls",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

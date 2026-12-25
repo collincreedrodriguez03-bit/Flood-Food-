@@ -80,7 +80,7 @@ class GameSimulationTest {
         sim.tick(0.05f)
         assertNotEquals(GamePhase.VICTORY, sim.phase)
 
-        // Clearing Ring entities too -> VICTORY
+        // Clearing Ring surface entities while Space Flood pods remain -> NOT victory (Build 1.0.22 truth fix)
         sim.travelToLocation(SpaceCatalog.ID_RING)
         sim.entities.filter { it.faction == Faction.FLOOD }.forEach { it.alive = false }
         sim.entities.removeAll { !it.alive }
@@ -89,6 +89,11 @@ class GameSimulationTest {
             it.floodNests = 0
             it.owner = LocationOwner.UNSC
         }
+        sim.tick(0.05f)
+        assertNotEquals("Alive Space Flood pods must block victory", GamePhase.VICTORY, sim.phase)
+
+        // Clearing Space Flood pods too -> VICTORY
+        sim.spaceActors.filter { it.faction == Faction.FLOOD }.forEach { it.alive = false }
         sim.tick(0.05f)
         assertEquals(GamePhase.VICTORY, sim.phase)
     }
@@ -428,19 +433,29 @@ class GameSimulationTest {
         assertTrue("Fleet control must remain unlocked with starting fleet", sim.snapshot().spaceState.canControlSpace)
         assertEquals(2, sim.playerSpaceVehicles)
 
-        // Test transport convoy delivery to Frozen Planet
+        // Build 1.0.22: paid transport convoy to Frozen Planet costs real Supply/Credit and grants NO free UNSC owner/base/defense HP
+        val supBeforeConvoy = sim.supply
+        val crBeforeConvoy = sim.credits
         assertTrue(sim.sendTransportConvoy(SpaceCatalog.ID_FROZEN))
+        assertTrue("Convoy must deduct real Supply [PH]", sim.supply < supBeforeConvoy)
+        assertTrue("Convoy must deduct real Credits [PH]", sim.credits < crBeforeConvoy)
         repeat(260) { sim.tick(0.05f) }
-        assertEquals(LocationOwner.UNSC, sim.strategicLocations.first { it.id == SpaceCatalog.ID_FROZEN }.owner)
+        val frozenAfter = sim.strategicLocations.first { it.id == SpaceCatalog.ID_FROZEN }
+        assertEquals("Convoy must NOT grant free UNSC owner", LocationOwner.PASSIVE, frozenAfter.owner)
+        assertFalse("Convoy must NOT grant free player base", frozenAfter.hasPlayerBase)
+        assertEquals("Convoy must NOT grant free orbital defense HP", 0f, frozenAfter.orbitalDefenseHp, 0.01f)
 
-        // Test Flood pod launch & UNSC orbital strike battle against Ring
+        // Test real fleet strike against Ring (dispatches existing ship, spawns NO free ship)
         val ringId = sim.floodStartRingId
+        val shipsBeforeStrike = sim.playerSpaceVehicles
         val bodiesBefore = sim.strategicLocations.first { it.id == ringId }.floodBodies
         assertTrue(sim.sendFleetStrike(ringId))
+        assertEquals("Fleet strike must NOT spawn a free ship", shipsBeforeStrike, sim.playerSpaceVehicles)
+        assertTrue("Fleet strike must start cooldown [PH]", sim.fleetStrikeCooldownSec > 0f)
         val alertsBefore = sim.spaceAlerts.size
         repeat(240) { sim.tick(0.05f) } // transit + combat/strike impact
         assertTrue(
-            "Orbital strike must hit or purge Ring Flood bodies (before=$bodiesBefore, after=${sim.strategicLocations.first { it.id == ringId }.floodBodies})",
+            "Real fleet strike must hit or purge Ring Flood bodies (before=$bodiesBefore, after=${sim.strategicLocations.first { it.id == ringId }.floodBodies})",
             sim.strategicLocations.first { it.id == ringId }.floodBodies < bodiesBefore ||
                 sim.spaceAlerts.any { it.message.contains("Orbital strike on") || it.message.contains("PURGED") } ||
                 sim.spaceAlerts.size > alertsBefore,
@@ -528,13 +543,21 @@ class GameSimulationTest {
         assertTrue("Orbital defense must damage nearby Flood spore/pod", spore.hp < hpBefore)
         assertTrue("Orbital defense must emit space battle tracer", sim.spaceTracers.isNotEmpty())
 
-        // Civilian convoy delivers Supply + Credits upon arrival
+        // Build 1.0.22: Civilian convoy costs real Supply/Credits [PH] and grants NO free bonus on arrival
         val supBefore = sim.supply
         val crBefore = sim.credits
         assertTrue(sim.sendCivilianConvoy(SpaceCatalog.ID_FROZEN))
+        assertEquals(supBefore - PlaceholderTuning.CIV_CONVOY_SUPPLY_COST, sim.supply, 0.5f)
+        assertEquals(crBefore - PlaceholderTuning.CIV_CONVOY_CREDIT_COST, sim.credits, 0.5f)
+        val supAfterDispatch = sim.supply
+        val crAfterDispatch = sim.credits
         repeat(320) { sim.tick(0.05f) }
-        assertTrue("Civilian convoy must deliver Supply", sim.supply > supBefore + 80f)
-        assertTrue("Civilian convoy must deliver Credits", sim.credits > crBefore + 30f)
+        assertTrue(
+            "Civilian convoy arrival must be logged without free +85/+35 bonus",
+            sim.spaceAlerts.any { it.message.contains("no free bonus") },
+        )
+        assertTrue("Supply should not jump by free +85 bonus", sim.supply < supAfterDispatch + 70f)
+        assertTrue("Credits should not jump by free +35 bonus", sim.credits < crAfterDispatch + 25f)
     }
 
     @Test
