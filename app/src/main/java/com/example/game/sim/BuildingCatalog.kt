@@ -39,7 +39,7 @@ enum class BuildingType(
         maxHp = 240f,
         radius = 30f,
         gridFootprint = 34f,
-        description = "+4 Civilian cap",
+        description = "Galaxy Civ cap +7/+6/+5/+4",
     ),
     MINE(
         displayName = "Mine",

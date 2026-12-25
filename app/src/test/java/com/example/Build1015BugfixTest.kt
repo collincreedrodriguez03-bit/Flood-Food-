@@ -162,13 +162,16 @@ class Build1015BugfixTest {
         val simStaffed = GameSimulation()
         simStaffed.startGame()
 
-        // Strip all staff on simUnstaffed
+        // Strip all staff on simUnstaffed and set AUTO OFF (per Build 1.0.19 manual unassign truth)
         simUnstaffed.entities
             .filter { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
             .forEach {
                 it.assignedBuildingId = null
                 it.orderType = OrderType.IDLE
             }
+        simUnstaffed.entities
+            .filter { it.isAnyPlayerBuilding }
+            .forEach { it.staffPriority = com.example.game.sim.StaffPriority.OFF }
         val unstaffedStartSupply = simUnstaffed.supply
         val unstaffedStartCredits = simUnstaffed.credits
 

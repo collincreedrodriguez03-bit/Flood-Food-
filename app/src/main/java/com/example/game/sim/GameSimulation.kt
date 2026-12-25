@@ -87,6 +87,9 @@ class GameSimulation(
     private var nextSpaceAlertId = 1
     private var fleetCargoPreview: String? = null
     private var orbitalSupportCooldownSec: Float = 0f
+    var civilianSpawnTimerSec: Float = 0f
+        private set
+    private var autoStaffCooldownSec: Float = 0f
 
     var hqPos: Pair<Float, Float> = 512f to 2560f
         private set
@@ -145,6 +148,8 @@ class GameSimulation(
         wavesLaunched = 0
         supply = PlaceholderTuning.INITIAL_SUPPLY
         credits = PlaceholderTuning.INITIAL_CREDITS
+        civilianSpawnTimerSec = 0f
+        autoStaffCooldownSec = 0f
         entities.clear()
         tracers.clear()
         bursts.clear()
@@ -657,6 +662,11 @@ class GameSimulation(
             return false
         }
         if (bldg.buildingType != spec.producer) return false
+        if (isEliteUnit(spec.spriteId) && !areElitesUnlocked()) {
+            val reason = eliteLockReason() ?: "LOCKED: Hive stage discovered or 10:00 elapsed [PH]"
+            logEvent("LOCKED", "${spec.label} $reason", isAlert = true)
+            return false
+        }
         if (bldg.productionQueue.size >= PlaceholderTuning.MAX_PRODUCTION_QUEUE) return false
         val cap = spec.maxAllowed
         if (cap != null && countAliveAndQueued(spec.spriteId) >= cap) {
@@ -664,10 +674,8 @@ class GameSimulation(
             return false
         }
         if (spec.isCivilian) {
-            val aliveCivs = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
-            val queuedCivs = entities.filter { it.isProducer }.sumOf { b -> b.productionQueue.count { it.spec.isCivilian } }
-            if (aliveCivs + queuedCivs >= computeCivilianCap()) {
-                logEvent("CAP", "Build Habitat for more Civilian cap! [PH/PROPOSED]", isAlert = true)
+            if (computeTotalPlayerCivilians() + computeTotalQueuedCivilians() >= computeCivilianCap()) {
+                logEvent("CAP", "Build Habitat for more galaxy Civilian cap (+7/+6/+5/+4)! [PH]", isAlert = true)
                 return false
             }
         }
@@ -716,19 +724,90 @@ class GameSimulation(
         return true
     }
 
+    private fun buildingStaffTier(bt: BuildingType?): Int = when (bt) {
+        BuildingType.MINE -> 0
+        BuildingType.REACTOR -> 1
+        BuildingType.BARRACKS -> 2
+        BuildingType.VEHICLE_FACTORY -> 3
+        BuildingType.AIRPAD -> 4
+        BuildingType.HQ -> 5
+        else -> 6
+    }
+
+    /** Build 1.0.19: Player can set building auto-staff priority High / Normal / Off. */
+    fun setBuildingStaffPriority(buildingId: Int, priority: StaffPriority): StaffActionResult {
+        val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
+            ?: return StaffActionResult(0, "BUILDING NOT FOUND")
+        if (maxStaffFor(bldg) <= 0) {
+            return StaffActionResult(0, "${bldg.displayName.uppercase()} NEEDS NO STAFF")
+        }
+        bldg.staffPriority = priority
+        val msg = "${bldg.displayName.uppercase()} STAFF PRIORITY: ${priority.label.uppercase()}"
+        logEvent("STAFF", msg)
+        if (priority != StaffPriority.OFF) {
+            autoAssignIdleStaffLocal()
+        }
+        return StaffActionResult(1, msg)
+    }
+
+    /**
+     * Build 1.0.19: Local-only automatic staffing of idle UNSC civilians.
+     * Priority: HIGH before NORMAL (OFF skipped), then Mine > Reactor > Barracks > Vehicle Factory > Airpad > HQ.
+     * Civilian bodies stay strictly local to their planet/Ring (no cross-location teleport staffing).
+     */
+    fun autoAssignIdleStaffLocal(): Int {
+        val staffCounts = computeStaffCounts().toMutableMap()
+        val aliveBuildingIds = entities.filter { it.isAnyPlayerBuilding }.map { it.id }.toHashSet()
+        val eligibleBuildings = entities
+            .filter { it.isAnyPlayerBuilding && maxStaffFor(it) > 0 && it.staffPriority != StaffPriority.OFF }
+            .filter { (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
+            .sortedWith(
+                compareBy<SimEntity>(
+                    { if (it.staffPriority == StaffPriority.HIGH) 0 else 1 },
+                    { buildingStaffTier(it.buildingType) },
+                    { it.id },
+                ),
+            )
+        if (eligibleBuildings.isEmpty()) return 0
+
+        val idleCivs = entities.filter {
+            it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN &&
+                (it.assignedBuildingId == null || it.assignedBuildingId !in aliveBuildingIds) &&
+                it.orderType == OrderType.IDLE
+        }.toMutableList()
+        if (idleCivs.isEmpty()) return 0
+
+        var assigned = 0
+        for (bldg in eligibleBuildings) {
+            while ((staffCounts[bldg.id] ?: 0) < maxStaffFor(bldg) && idleCivs.isNotEmpty()) {
+                val nearest = idleCivs.minByOrNull { ArenaMath.distance(it.x, it.y, bldg.x, bldg.y) } ?: break
+                idleCivs.remove(nearest)
+                if (assignWorkerToBuilding(nearest, bldg)) {
+                    staffCounts[bldg.id] = (staffCounts[bldg.id] ?: 0) + 1
+                    assigned++
+                }
+            }
+        }
+        return assigned
+    }
+
     fun staffSelectedOrIdleWithResult(): StaffActionResult {
         val staffCounts = computeStaffCounts().toMutableMap()
         val priorityBuildings = entities
             .filter { it.isAnyPlayerBuilding && maxStaffFor(it) > 0 }
-            .sortedBy {
-                when (it.buildingType) {
-                    BuildingType.MINE -> 0
-                    BuildingType.REACTOR -> 1
-                    BuildingType.BARRACKS, BuildingType.VEHICLE_FACTORY, BuildingType.AIRPAD -> 2
-                    BuildingType.HQ -> 3
-                    else -> 4
-                }
-            }
+            .sortedWith(
+                compareBy<SimEntity>(
+                    {
+                        when (it.staffPriority) {
+                            StaffPriority.HIGH -> 0
+                            StaffPriority.NORMAL -> 1
+                            StaffPriority.OFF -> 2
+                        }
+                    },
+                    { buildingStaffTier(it.buildingType) },
+                    { it.id },
+                ),
+            )
         val selectedCivs = entities.filter {
             it.selected && it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN
         }
@@ -760,13 +839,12 @@ class GameSimulation(
             val target = priorityBuildings
                 .filter { it.id != prevId && (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
                 .minByOrNull { b ->
-                    val tier = when (b.buildingType) {
-                        BuildingType.MINE -> 0
-                        BuildingType.REACTOR -> 1
-                        BuildingType.BARRACKS, BuildingType.VEHICLE_FACTORY, BuildingType.AIRPAD -> 2
-                        else -> 3
+                    val prioTier = when (b.staffPriority) {
+                        StaffPriority.HIGH -> 0
+                        StaffPriority.NORMAL -> 1
+                        StaffPriority.OFF -> 2
                     }
-                    tier * 10000f + ArenaMath.distance(civ.x, civ.y, b.x, b.y)
+                    prioTier * 100000f + buildingStaffTier(b.buildingType) * 10000f + ArenaMath.distance(civ.x, civ.y, b.x, b.y)
                 } ?: continue
             if (prevId != null) {
                 staffCounts[prevId] = ((staffCounts[prevId] ?: 1) - 1).coerceAtLeast(0)
@@ -836,7 +914,7 @@ class GameSimulation(
         return StaffActionResult(1, msg)
     }
 
-    /** Bug 10: Building Staff - — unassigns one worker from the building back to IDLE. */
+    /** Bug 10 + Build 1.0.19: Unassigns one worker to IDLE and sets priority OFF so auto-staff never fights manual unassign. */
     fun staffBuildingMinus(buildingId: Int): StaffActionResult {
         val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
             ?: return StaffActionResult(0, "BUILDING NOT FOUND")
@@ -850,8 +928,9 @@ class GameSimulation(
         worker.targetEntityId = null
         worker.targetX = ArenaMath.clampAxis(bldg.x, worldWidth, worker.radius + 12f)
         worker.targetY = ArenaMath.clampAxis(bldg.y + bldg.radius + 24f, worldHeight, worker.radius + 12f)
+        bldg.staffPriority = StaffPriority.OFF
         val after = ((computeStaffCounts()[bldg.id]) ?: 0)
-        val msg = "UNASSIGNED ${worker.displayName.uppercase()} FROM ${bldg.displayName.uppercase()} ($after/$max)"
+        val msg = "UNASSIGNED ${worker.displayName.uppercase()} FROM ${bldg.displayName.uppercase()} ($after/$max) · AUTO OFF"
         logEvent("STAFF", msg)
         return StaffActionResult(-1, msg)
     }
@@ -868,11 +947,78 @@ class GameSimulation(
         return counts
     }
 
-    fun computeCivilianCap(): Int {
-        val habitats = entities.count { it.alive && it.faction == Faction.UNSC && it.buildingType == BuildingType.HABITAT }
-        return PlaceholderTuning.BASE_CIVILIAN_CAP + habitats * PlaceholderTuning.HABITAT_CIV_BONUS
+    /** Build 1.0.19: Galaxy-wide alive player Habitat count (Frozen, Desert, Jungle, Ring). */
+    fun computeTotalGalaxyHabitats(): Int {
+        var count = entities.count { it.alive && it.faction == Faction.UNSC && it.buildingType == BuildingType.HABITAT }
+        for ((secId, st) in sectorStates) {
+            if (secId == activeLocationId) continue
+            count += st.entities.count { it.alive && it.faction == Faction.UNSC && it.buildingType == BuildingType.HABITAT }
+        }
+        return count
     }
 
+    /** Build 1.0.19: Diminishing galaxy-wide Habitat cap: Base +7 (1st), +6 (2nd), +5 (3rd), +4 (4th+). */
+    fun computeCivilianCap(): Int =
+        PlaceholderTuning.BASE_CIVILIAN_CAP + PlaceholderTuning.habitatCapBonusForCount(computeTotalGalaxyHabitats())
+
+    /** Build 1.0.19: Galaxy-wide player civilian count (excludes passive civilians!). */
+    fun computeTotalPlayerCivilians(): Int {
+        fun isUnscCiv(e: SimEntity): Boolean = e.alive && e.faction == Faction.UNSC && e.kind == EntityKind.CIVILIAN
+        var total = 0
+        for (e in entities) {
+            if (isUnscCiv(e)) total++
+            if (e.alive) total += e.embarkedCargo.count(::isUnscCiv)
+        }
+        for ((secId, st) in sectorStates) {
+            if (secId == activeLocationId) continue
+            for (e in st.entities) {
+                if (isUnscCiv(e)) total++
+                if (e.alive) total += e.embarkedCargo.count(::isUnscCiv)
+            }
+        }
+        for (actor in spaceActors) {
+            if (actor.alive) total += actor.cargoUnits.count(::isUnscCiv)
+        }
+        return total
+    }
+
+    fun computeTotalQueuedCivilians(): Int {
+        var queued = entities.filter { it.isProducer }.sumOf { b -> b.productionQueue.count { it.spec.isCivilian } }
+        for ((secId, st) in sectorStates) {
+            if (secId == activeLocationId) continue
+            queued += st.entities.filter { it.isProducer }.sumOf { b -> b.productionQueue.count { it.spec.isCivilian } }
+        }
+        return queued
+    }
+
+    private fun tickCivilianSpawn(dt: Float) {
+        val spawner = entities.firstOrNull {
+            it.alive && it.faction == Faction.UNSC &&
+                (it.buildingType == BuildingType.HQ || it.buildingType == BuildingType.HABITAT)
+        }
+        val cap = computeCivilianCap()
+        val current = computeTotalPlayerCivilians()
+        if (spawner == null || current >= cap) {
+            civilianSpawnTimerSec = 0f
+            return
+        }
+        civilianSpawnTimerSec += dt
+        if (civilianSpawnTimerSec >= PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC) {
+            civilianSpawnTimerSec = 0f
+            val sx = ArenaMath.clampAxis(spawner.x + (rng.nextFloat() - 0.5f) * 28f, worldWidth, 24f)
+            val sy = ArenaMath.clampAxis(spawner.y + spawner.radius + 22f, worldHeight, 24f)
+            val civ = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, sx, sy)
+            civ.orderType = OrderType.IDLE
+            logEvent("POP", "New Civilian arrived at ${spawner.displayName} (${current + 1}/$cap) [PH 45s]")
+            autoAssignIdleStaffLocal()
+        }
+    }
+
+    /**
+     * Build 1.0.19: STRICTLY per-location Power calculation (Jungle Reactor CANNOT power Desert/Ring).
+     * Unstaffed Reactor / HQ / Power Plant produces ZERO Power.
+     * Unpowered grid (powerUsed > powerProduced) returns efficiency 0f so consumers halt cleanly.
+     */
     fun computePowerStats(): Triple<Int, Int, Float> {
         val staff = computeStaffCounts()
         var produced = 0
@@ -882,25 +1028,74 @@ class GameSimulation(
             when (e.kind) {
                 EntityKind.UNSC_BUILDING -> {
                     val bt = e.buildingType ?: continue
+                    val sCount = staff[e.id] ?: 0
                     if (bt.powerDelta > 0) {
-                        val sCount = staff[e.id] ?: 0
-                        produced += when {
-                            bt == BuildingType.HQ -> bt.powerDelta
-                            sCount > 0 -> bt.powerDelta
-                            else -> bt.powerDelta / 5 // Minimal unstaffed idle output
-                        }
+                        if (sCount > 0) produced += bt.powerDelta
                     } else if (bt.powerDelta < 0) {
                         used += -bt.powerDelta
                     }
                 }
                 EntityKind.PASSIVE_BUILDING -> {
-                    if (e.spriteId == UnitSpriteId.BLDG_POWER_PLANT) produced += 18
+                    if (e.spriteId == UnitSpriteId.BLDG_POWER_PLANT && (staff[e.id] ?: 0) > 0) {
+                        produced += 18
+                    }
                 }
                 else -> Unit
             }
         }
-        val efficiency = if (used <= 0) 1f else (produced.toFloat() / used.toFloat()).coerceIn(0.35f, 1f)
+        val efficiency = if (used <= 0 || produced >= used) 1f else 0f
         return Triple(produced, used, efficiency)
+    }
+
+    fun buildingInactiveReason(bldg: SimEntity, staffCount: Int, isGridPowered: Boolean): String? {
+        val maxStaff = maxStaffFor(bldg)
+        if (maxStaff > 0 && staffCount <= 0) return "NEED STAFF"
+        val bt = bldg.buildingType
+        if (bt != null && bt.powerDelta < 0 && !isGridPowered) return "NEED POWER"
+        return null
+    }
+
+    // ---------- Build 1.0.19 Elite Unit Locks [PH] ----------
+
+    private fun isEliteUnit(spriteId: UnitSpriteId): Boolean =
+        spriteId == UnitSpriteId.SPARTAN_II ||
+            spriteId == UnitSpriteId.CYCLOPS ||
+            spriteId == UnitSpriteId.VULTURE
+
+    private fun computeEffectiveFloodStage(): Pair<Boolean, FloodStage> {
+        val ringLoc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING }
+        val ringState = sectorStates[SpaceCatalog.ID_RING]
+        val anyFloodDiscovered = strategicLocations.any { it.floodDiscovered && (it.floodBodies > 0 || it.floodNests > 0) } ||
+            entities.any { it.isFloodBody || it.isFloodNest }
+        val stage = when {
+            !anyFloodDiscovered -> FloodStage.FERAL
+            activeLocationId == SpaceCatalog.ID_RING -> floodStage
+            ringLoc?.floodDiscovered == true -> maxOf(floodStage, ringState?.floodStage ?: FloodStage.FERAL, compareBy { it.ordinal })
+            else -> floodStage
+        }
+        return anyFloodDiscovered to stage
+    }
+
+    fun areElitesUnlocked(): Boolean {
+        if (simTimeSec >= PlaceholderTuning.ELITE_UNLOCK_TIME_SEC) return true
+        val (discovered, stage) = computeEffectiveFloodStage()
+        return discovered && stage.ordinal >= FloodStage.HIVE.ordinal
+    }
+
+    fun eliteLockReason(): String? {
+        if (areElitesUnlocked()) return null
+        val remSec = (PlaceholderTuning.ELITE_UNLOCK_TIME_SEC - simTimeSec).coerceAtLeast(0f).toInt()
+        val mm = remSec / 60
+        val ss = remSec % 60
+        return "LOCKED: Hive discovered or %d:%02d [PH]".format(mm, ss)
+    }
+
+    fun eliteLockShortReason(): String? {
+        if (areElitesUnlocked()) return null
+        val remSec = (PlaceholderTuning.ELITE_UNLOCK_TIME_SEC - simTimeSec).coerceAtLeast(0f).toInt()
+        val mm = remSec / 60
+        val ss = remSec % 60
+        return "Hive or %d:%02d [PH]".format(mm, ss)
     }
 
     // ---------- Event-Driven Flood Mass & Wave Launcher (LOCKED RULE) ----------
@@ -2469,6 +2664,14 @@ class GameSimulation(
         }
 
         entities.removeAll { !it.alive }
+
+        // Build 1.0.19: Local-only auto-staffing + slow galaxy-wide civilian auto-spawn [PH 45s]
+        autoStaffCooldownSec -= dt
+        if (autoStaffCooldownSec <= 0f) {
+            autoStaffCooldownSec = 0.5f
+            autoAssignIdleStaffLocal()
+        }
+        tickCivilianSpawn(dt)
         syncActiveLocationStats()
 
         // Bug 41: Run Ring's real autonomous Flood & passive outpost ecosystem in the background while player is elsewhere
@@ -2554,6 +2757,7 @@ class GameSimulation(
                 cityHelpAlertCooldownSec = cityHelpAlertCooldownSec,
                 cityHelpAlertActive = cityHelpAlertActive,
                 fleetCargoPreview = fleetCargoPreview,
+                civilianSpawnTimerSec = civilianSpawnTimerSec,
                 playerSpaceVehicles = playerSpaceVehicles,
                 fleetSpriteIds = fleetSpriteIds.toList(),
                 hqPos = hqPos,
@@ -2598,6 +2802,8 @@ class GameSimulation(
         cityHelpAlertCooldownSec = loaded.cityHelpAlertCooldownSec
         cityHelpAlertActive = loaded.cityHelpAlertActive
         fleetCargoPreview = loaded.fleetCargoPreview
+        civilianSpawnTimerSec = loaded.civilianSpawnTimerSec
+        autoStaffCooldownSec = 0f
         playerSpaceVehicles = loaded.playerSpaceVehicles
         fleetSpriteIds.clear()
         fleetSpriteIds.addAll(loaded.fleetSpriteIds)
@@ -2949,35 +3155,40 @@ class GameSimulation(
     }
 
     private fun tickUnscBuilding(e: SimEntity, dt: Float, staffCount: Int, powerEff: Float) {
-        when (e.buildingType) {
+        val isGridPowered = powerEff > 0f
+        val bt = e.buildingType
+        val isConsumerPowered = bt == null || bt.powerDelta >= 0 || isGridPowered
+        val isStaffed = maxStaffFor(e) == 0 || staffCount > 0
+
+        when (bt) {
             BuildingType.HQ -> {
-                supply += PlaceholderTuning.HQ_SUPPLY_TRICKLE * dt
-                credits += PlaceholderTuning.HQ_CREDIT_TRICKLE * dt
+                if (staffCount > 0) {
+                    supply += PlaceholderTuning.HQ_SUPPLY_TRICKLE * dt
+                    credits += PlaceholderTuning.HQ_CREDIT_TRICKLE * dt
+                }
             }
             BuildingType.MINE -> {
-                if (staffCount > 0) {
-                    supply += PlaceholderTuning.MINE_SUPPLY_PER_STAFF_PER_SEC * staffCount * powerEff * dt
-                    credits += PlaceholderTuning.MINE_CREDIT_PER_STAFF_PER_SEC * staffCount * powerEff * dt
-                } else {
-                    supply += PlaceholderTuning.MINE_UNSTAFFED_TRICKLE * dt
+                if (staffCount > 0 && isGridPowered) {
+                    supply += PlaceholderTuning.MINE_SUPPLY_PER_STAFF_PER_SEC * staffCount * dt
+                    credits += PlaceholderTuning.MINE_CREDIT_PER_STAFF_PER_SEC * staffCount * dt
                 }
             }
             BuildingType.TURRET -> {
-                val enemy = findNearestFlood(e, PlaceholderTuning.TURRET_RANGE)
-                if (enemy != null) {
-                    faceEntity(e, enemy, dt)
-                    val effInterval = PlaceholderTuning.TURRET_FIRE_INTERVAL / powerEff.coerceAtLeast(0.35f)
-                    tryFireAt(e, enemy, PlaceholderTuning.TURRET_DAMAGE, effInterval, 0xFF9BE7FFL)
+                if (isGridPowered) {
+                    val enemy = findNearestFlood(e, PlaceholderTuning.TURRET_RANGE)
+                    if (enemy != null) {
+                        faceEntity(e, enemy, dt)
+                        tryFireAt(e, enemy, PlaceholderTuning.TURRET_DAMAGE, PlaceholderTuning.TURRET_FIRE_INTERVAL, 0xFF9BE7FFL)
+                    }
                 }
             }
             else -> Unit
         }
 
-        // Process real FIFO production queue
-        if (e.isProducer && e.productionQueue.isNotEmpty()) {
-            val staffBoost = if (staffCount > 0) 1.25f else 1.0f
+        // Build 1.0.19: Production progresses ONLY when building is staffed AND powered (0 progress otherwise!)
+        if (e.isProducer && e.productionQueue.isNotEmpty() && isStaffed && isConsumerPowered) {
             val head = e.productionQueue.first()
-            val updatedProgress = head.progressSec + dt * powerEff * staffBoost
+            val updatedProgress = head.progressSec + dt
             if (updatedProgress >= head.spec.buildTimeSec) {
                 e.productionQueue = e.productionQueue.drop(1)
                 val sx = ArenaMath.clampAxis(e.x + (rng.nextFloat() - 0.5f) * 26f, worldWidth, 24f)
@@ -3458,10 +3669,28 @@ class GameSimulation(
     fun snapshot(): SimSnapshot {
         val staffCounts = computeStaffCounts()
         val (powerProd, powerUsed, powerEff) = computePowerStats()
+        val totalHabitats = computeTotalGalaxyHabitats()
         val civCap = computeCivilianCap()
+        val galaxyUnscCivilians = computeTotalPlayerCivilians()
+        val isGridPowered = powerEff > 0f
+        val elitesUnlocked = areElitesUnlocked()
+        val eliteLockShort = eliteLockShortReason()
+        val eliteLockFull = eliteLockReason()
+        val hasLocalCivSpawner = entities.any {
+            it.alive && it.faction == Faction.UNSC &&
+                (it.buildingType == BuildingType.HQ || it.buildingType == BuildingType.HABITAT)
+        }
+        val civSpawnActive = hasLocalCivSpawner && galaxyUnscCivilians < civCap
+        val civSpawnRatio = if (civSpawnActive) {
+            (civilianSpawnTimerSec / PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC).coerceIn(0f, 1f)
+        } else 0f
+        val civSpawnRemSec = if (civSpawnActive) {
+            (PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC - civilianSpawnTimerSec).coerceAtLeast(0f)
+        } else 0f
+
         val unscArmy = entities.count { it.isCombatPlayerUnit }
         val unscMarines = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.MARINE_SQUAD }
-        val unscCivilians = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN }
+        val unscCivilians = galaxyUnscCivilians
         val playerBuildings = entities.count { it.isAnyPlayerBuilding }
         val claimedVehicles = entities.count { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.PASSIVE_VEHICLE }
         val neutralPassives = entities.count { it.alive && it.faction == Faction.PASSIVE }
@@ -3481,20 +3710,33 @@ class GameSimulation(
         val selected = entities.filter { it.selected && it.alive }
         val selectedBuildingEntity = selected.singleOrNull()?.takeIf { it.isAnyPlayerBuilding }
         val selectedBuildingInfo = selectedBuildingEntity?.let { b ->
+            val options = UnitCatalog.optionsFor(b.buildingType)
+            val lockedMap = if (!elitesUnlocked && eliteLockShort != null) {
+                options.filter { isEliteUnit(it.spriteId) }.associate { it.spriteId to eliteLockShort }
+            } else emptyMap()
+            val bStaff = staffCounts[b.id] ?: 0
+            val isCivSpawner = b.buildingType == BuildingType.HQ || b.buildingType == BuildingType.HABITAT
             SelectedBuildingInfo(
                 entityId = b.id,
                 buildingType = b.buildingType,
                 displayName = b.displayName,
                 hp = b.hp.toInt(),
                 maxHp = b.maxHp.toInt(),
-                staffCount = staffCounts[b.id] ?: 0,
+                staffCount = bStaff,
                 maxStaff = b.buildingType?.maxStaff ?: if (b.kind == EntityKind.PASSIVE_BUILDING) 1 else 0,
                 rallyX = b.rallyX,
                 rallyY = b.rallyY,
                 canProduce = b.isProducer,
                 queue = b.productionQueue.toList(),
-                options = UnitCatalog.optionsFor(b.buildingType),
+                options = options,
                 powerEfficiencyPercent = (powerEff * 100f).toInt(),
+                staffPriority = b.staffPriority,
+                isPowered = (b.buildingType?.powerDelta ?: 0) >= 0 || isGridPowered,
+                inactiveReason = buildingInactiveReason(b, bStaff, isGridPowered),
+                powerDelta = b.buildingType?.powerDelta ?: if (b.spriteId == UnitSpriteId.BLDG_POWER_PLANT) 18 else 0,
+                civSpawnProgressRatio = if (isCivSpawner) civSpawnRatio else null,
+                civSpawnRemainingSec = if (isCivSpawner) civSpawnRemSec else null,
+                lockedReasonBySprite = lockedMap,
             )
         }
 
@@ -3707,6 +3949,12 @@ class GameSimulation(
             activeBiome = activeLoc?.biome ?: LocationBiome.JUNGLE,
             lastTickTimeMs = lastTickTimeMs,
             totalTrackedEntityCount = entities.count { it.alive } + spaceActors.count { it.alive },
+            civSpawnProgressRatio = civSpawnRatio,
+            civSpawnRemainingSec = civSpawnRemSec,
+            civSpawnActive = civSpawnActive,
+            elitesUnlocked = elitesUnlocked,
+            eliteUnlockReason = eliteLockFull ?: "",
+            totalGalaxyHabitats = totalHabitats,
         )
     }
 }

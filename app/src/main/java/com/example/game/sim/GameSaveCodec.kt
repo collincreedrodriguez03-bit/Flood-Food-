@@ -11,7 +11,7 @@ import org.json.JSONObject
  * Explicitly rejects unsupported schema versions or malformed JSON instead of silently dropping state.
  */
 object GameSaveCodec {
-    const val SAVE_SCHEMA_VERSION = 1
+    const val SAVE_SCHEMA_VERSION = 2
 
     data class PersistedSectorData(
         val id: String,
@@ -58,6 +58,7 @@ object GameSaveCodec {
         val cityHelpAlertCooldownSec: Float,
         val cityHelpAlertActive: Boolean,
         val fleetCargoPreview: String?,
+        val civilianSpawnTimerSec: Float = 0f,
         val playerSpaceVehicles: Int,
         val fleetSpriteIds: List<UnitSpriteId>,
         val hqPos: Pair<Float, Float>,
@@ -101,6 +102,7 @@ object GameSaveCodec {
         root.put("cityHelpAlertCooldownSec", state.cityHelpAlertCooldownSec.toDouble())
         root.put("cityHelpAlertActive", state.cityHelpAlertActive)
         if (state.fleetCargoPreview != null) root.put("fleetCargoPreview", state.fleetCargoPreview)
+        root.put("civilianSpawnTimerSec", state.civilianSpawnTimerSec.toDouble())
         root.put("playerSpaceVehicles", state.playerSpaceVehicles)
         root.put("fleetSpriteIds", JSONArray(state.fleetSpriteIds.map { it.name }))
         root.put("hqX", state.hqPos.first.toDouble())
@@ -146,8 +148,8 @@ object GameSaveCodec {
     fun decode(json: String): PersistedGameState {
         val root = JSONObject(json)
         val version = root.optInt("schemaVersion", -1)
-        require(version == SAVE_SCHEMA_VERSION) {
-            "Unsupported save schema version: $version (expected $SAVE_SCHEMA_VERSION)"
+        require(version in 1..SAVE_SCHEMA_VERSION) {
+            "Unsupported save schema version: $version (expected 1..$SAVE_SCHEMA_VERSION)"
         }
         val fleetArr = root.getJSONArray("fleetSpriteIds")
         val fleetSprites = buildList {
@@ -207,6 +209,7 @@ object GameSaveCodec {
             cityHelpAlertCooldownSec = root.getDouble("cityHelpAlertCooldownSec").toFloat(),
             cityHelpAlertActive = root.getBoolean("cityHelpAlertActive"),
             fleetCargoPreview = root.optString("fleetCargoPreview").takeIf { it.isNotEmpty() },
+            civilianSpawnTimerSec = root.optDouble("civilianSpawnTimerSec", 0.0).toFloat(),
             playerSpaceVehicles = root.getInt("playerSpaceVehicles"),
             fleetSpriteIds = fleetSprites,
             hqPos = root.getDouble("hqX").toFloat() to root.getDouble("hqY").toFloat(),
@@ -272,6 +275,7 @@ object GameSaveCodec {
         put("embarkedCargo", encodeEntities(e.embarkedCargo))
         put("cargoCapacity", e.cargoCapacity)
         put("isAirDocked", e.isAirDocked)
+        put("staffPriority", e.staffPriority.name)
         put("alive", e.alive)
     }
 
@@ -326,6 +330,8 @@ object GameSaveCodec {
             embarkedCargo = decodeEntities(o.getJSONArray("embarkedCargo")),
             cargoCapacity = o.getInt("cargoCapacity"),
             isAirDocked = o.getBoolean("isAirDocked"),
+            staffPriority = o.optString("staffPriority", StaffPriority.NORMAL.name)
+                .let { raw -> StaffPriority.entries.firstOrNull { it.name == raw } ?: StaffPriority.NORMAL },
             alive = o.getBoolean("alive"),
         )
     }

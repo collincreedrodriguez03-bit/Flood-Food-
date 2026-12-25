@@ -892,9 +892,14 @@ class GameViewModel : ViewModel() {
     fun queueUnit(buildingId: Int, spec: ProducibleUnitSpec) = safeSimCall("queue_unit") {
         val cap = spec.maxAllowed
         val ok = sim.queueUnit(buildingId, spec)
+        val eliteLock = sim.eliteLockReason()
+        val isElite = spec.spriteId == com.example.game.sprites.UnitSpriteId.SPARTAN_II ||
+            spec.spriteId == com.example.game.sprites.UnitSpriteId.CYCLOPS ||
+            spec.spriteId == com.example.game.sprites.UnitSpriteId.VULTURE
         val msg = when {
             ok -> "QUEUED ${spec.label.uppercase()}"
             spec.isSpace -> "LOCKED: ${spec.label.uppercase()} REQUIRES ORBITAL DOCK [PH]"
+            isElite && eliteLock != null -> "${spec.label.uppercase()} $eliteLock"
             cap != null && sim.countAliveAndQueued(spec.spriteId) >= cap -> "LIMIT: MAX $cap ${spec.label.uppercase()} [PH]"
             else -> "NEED SUPPLY/CREDITS OR HABITAT CAP"
         }
@@ -923,6 +928,12 @@ class GameViewModel : ViewModel() {
 
     fun staffBuildingMinus(buildingId: Int) {
         val result = sim.staffBuildingMinus(buildingId)
+        showToast(result.reason)
+        syncSnapshot()
+    }
+
+    fun setBuildingStaffPriority(buildingId: Int, priority: com.example.game.sim.StaffPriority) {
+        val result = sim.setBuildingStaffPriority(buildingId, priority)
         showToast(result.reason)
         syncSnapshot()
     }

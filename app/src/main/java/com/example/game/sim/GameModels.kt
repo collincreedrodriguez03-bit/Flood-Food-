@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.18"
+    const val BUILD_VERSION = "Build 1.0.19"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -171,18 +171,37 @@ object PlaceholderTuning {
     const val FLEET_VISION_RANGE = 290f // [PH] UNSC Space fleet vision radius for discovering Ring/pods
     const val FLEET_ARRIVAL_RADIUS = 140f // [PH] Required physical proximity for Travel/Land at a destination
 
-    // PLACEHOLDER starting economy & deliberately SLOW setup pacing (force staffing/expansion choices!)
+    // Build 1.0.19 starting economy, diminishing galaxy-wide Habitat cap & 15-20 min match pacing [PH]
     const val INITIAL_SUPPLY = 120f
     const val INITIAL_CREDITS = 45f
-    const val BASE_CIVILIAN_CAP = 6 // HQ provides 6; each Habitat adds +4
-    const val HABITAT_CIV_BONUS = 4
-    const val MINE_SUPPLY_PER_STAFF_PER_SEC = 1.65f // ~3.3/s w/ 2 staff (~198/min)
-    const val MINE_CREDIT_PER_STAFF_PER_SEC = 0.55f // ~1.1/s w/ 2 staff (~66/min) [PH/PROPOSED]
-    const val MINE_UNSTAFFED_TRICKLE = 0.12f // Staffing matters heavily
-    const val CLAIMED_PASSIVE_SUPPLY_PER_STAFF = 1.40f
-    const val HQ_SUPPLY_TRICKLE = 0.35f // HQ alone will NOT snowball economy
-    const val HQ_CREDIT_TRICKLE = 0.18f
+    const val BASE_CIVILIAN_CAP = 6 // [PH] HQ base cap before Habitats
+    const val HABITAT_BONUS_1 = 7 // LOCKED: 1st Habitat +7 cap
+    const val HABITAT_BONUS_2 = 6 // LOCKED: 2nd Habitat +6 cap
+    const val HABITAT_BONUS_3 = 5 // LOCKED: 3rd Habitat +5 cap
+    const val HABITAT_BONUS_4_PLUS = 4 // LOCKED: 4th+ Habitat +4 cap each
+    const val CIV_SPAWN_INTERVAL_SEC = 45f // [PH] 1 civilian every 45s when below galaxy-wide cap
+    const val ELITE_UNLOCK_TIME_SEC = 600f // [PH] 10 minutes elapsed unlocks elites if Hive not discovered
+    const val MINE_SUPPLY_PER_STAFF_PER_SEC = 0.85f // [PH] 1.70/s w/ 2 staff (~102/min)
+    const val MINE_CREDIT_PER_STAFF_PER_SEC = 0.28f // [PH] 0.56/s w/ 2 staff (~33.6/min)
+    const val MINE_UNSTAFFED_TRICKLE = 0f // Build 1.0.19: unstaffed Mine MUST produce 0
+    const val CLAIMED_PASSIVE_SUPPLY_PER_STAFF = 0.70f // [PH] slowed for 15-20 min pacing
+    const val HQ_SUPPLY_TRICKLE = 0.15f // [PH] HQ staffed only (0 if unstaffed)
+    const val HQ_CREDIT_TRICKLE = 0.08f // [PH] HQ staffed only (0 if unstaffed)
     const val MAX_PRODUCTION_QUEUE = 5
+
+    /** Diminishing galaxy-wide Habitat civilian cap bonus: +7, +6, +5, +4, +4, ... */
+    fun habitatCapBonusForCount(habitatCount: Int): Int {
+        var total = 0
+        for (i in 1..habitatCount.coerceAtLeast(0)) {
+            total += when (i) {
+                1 -> HABITAT_BONUS_1
+                2 -> HABITAT_BONUS_2
+                3 -> HABITAT_BONUS_3
+                else -> HABITAT_BONUS_4_PLUS
+            }
+        }
+        return total
+    }
 
     // Bug 44: Orbital Salvo, Embark/Pelican transport & air dock constants [PH]
     const val ORBITAL_SUPPORT_COOLDOWN_SEC = 12f // [PH] seconds between orbital salvos
@@ -214,6 +233,12 @@ data class StaffActionResult(
     val changed: Int,
     val reason: String,
 )
+
+enum class StaffPriority(val label: String) {
+    HIGH("High"),
+    NORMAL("Normal"),
+    OFF("Off"),
+}
 
 data class CargoItemInfo(
     val id: Int,
@@ -298,6 +323,7 @@ data class SimEntity(
     var embarkedCargo: List<SimEntity> = emptyList(),
     var cargoCapacity: Int = 0,
     var isAirDocked: Boolean = false,
+    var staffPriority: StaffPriority = StaffPriority.NORMAL,
     var alive: Boolean = true,
 ) {
     val canPlayerSelect: Boolean
@@ -399,6 +425,14 @@ data class SelectedBuildingInfo(
     val queue: List<ProductionItem>,
     val options: List<ProducibleUnitSpec>,
     val powerEfficiencyPercent: Int,
+    // Build 1.0.19 truth fields
+    val staffPriority: StaffPriority = StaffPriority.NORMAL,
+    val isPowered: Boolean = true,
+    val inactiveReason: String? = null,
+    val powerDelta: Int = 0,
+    val civSpawnProgressRatio: Float? = null,
+    val civSpawnRemainingSec: Float? = null,
+    val lockedReasonBySprite: Map<UnitSpriteId, String> = emptyMap(),
 )
 
 data class SimSnapshot(
@@ -482,4 +516,11 @@ data class SimSnapshot(
     val activeBiome: LocationBiome = LocationBiome.JUNGLE,
     val lastTickTimeMs: Float = 0f,
     val totalTrackedEntityCount: Int = 0,
+    // Build 1.0.19 economy, Habitat, civ spawn & elite lock telemetry [PH]
+    val civSpawnProgressRatio: Float = 0f,
+    val civSpawnRemainingSec: Float = 0f,
+    val civSpawnActive: Boolean = false,
+    val elitesUnlocked: Boolean = false,
+    val eliteUnlockReason: String = "",
+    val totalGalaxyHabitats: Int = 0,
 )

@@ -187,7 +187,7 @@ class GameSimulationTest {
         val sim = GameSimulation()
         sim.startGame()
         // Advance staffed economy honestly (no setter bypass, no idle Flood wave!)
-        repeat(10_200) { sim.tick(0.05f) } // 510s of single starter Mine + HQ trickle -> earns > 1090 Sup & 650 Cr
+        repeat(21_000) { sim.tick(0.05f) } // 1050s (~17.5m) of single starter Mine + HQ -> passes 10m unlock & affords 2 Spartans + 2 Vultures [PH]
         val barracks = sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first + 192f, sim.hqPos.second - 192f)!!
         val airpad = sim.placeBuilding(BuildingType.AIRPAD, sim.hqPos.first + 192f, sim.hqPos.second - 320f)!!
 
@@ -236,13 +236,13 @@ class GameSimulationTest {
         sim.startGame()
         val baseCap = sim.computeCivilianCap()
         assertNotNull(sim.placeBuilding(BuildingType.HABITAT, sim.hqPos.first - 192f, sim.hqPos.second - 128f))
-        assertEquals(baseCap + PlaceholderTuning.HABITAT_CIV_BONUS, sim.computeCivilianCap())
+        assertEquals(baseCap + PlaceholderTuning.HABITAT_BONUS_1, sim.computeCivilianCap())
 
         val supStart = sim.supply
         val crStart = sim.credits
         repeat(100) { sim.tick(0.05f) } // 5 seconds
-        assertTrue("Supply should grow from staffed Mine", sim.supply > supStart + 15f)
-        assertTrue("Credits should grow from staffed Mine/HQ", sim.credits > crStart + 5f)
+        assertTrue("Supply should grow from staffed Mine", sim.supply > supStart + 8f)
+        assertTrue("Credits should grow from staffed Mine/HQ", sim.credits > crStart + 2.5f)
     }
 
     @Test
@@ -250,6 +250,7 @@ class GameSimulationTest {
         val sim = GameSimulation()
         sim.startGame()
         val barracks = sim.placeBuilding(BuildingType.BARRACKS, sim.hqPos.first + 192f, sim.hqPos.second - 192f)!!
+        assertEquals(1, sim.staffBuildingPlus(barracks.id).changed) // Build 1.0.19: staffed + powered required to produce
         val marinesSpec = UnitCatalog.BARRACKS_UNITS.first { it.spriteId == UnitSpriteId.MARINE_SQUAD }
         val odstSpec = UnitCatalog.BARRACKS_UNITS.first { it.spriteId == UnitSpriteId.ODST_SQUAD }
 
@@ -258,11 +259,11 @@ class GameSimulationTest {
         // Opening budget (120/45 -> 60/25 after Barracks -> 24/25 after Marine) prevents instant ODST spam!
         assertFalse("Should not afford ODST immediately after Barracks + Marine at t=0", sim.queueUnit(barracks.id, odstSpec))
 
-        // Wait 14s on staffed Mine (~3.65 Sup/s -> +51 Sup -> ~75 Sup) so ODST becomes affordable
-        repeat(280) { sim.tick(0.05f) }
+        // Wait 26s on staffed Mine + staffed HQ (~1.85 Sup/s -> +48 Sup -> ~72 Sup [PH 15-20m pacing]) so ODST becomes affordable
+        repeat(520) { sim.tick(0.05f) }
         val beforeCount = sim.entities.count { it.kind == EntityKind.MARINE_SQUAD }
         assertTrue(sim.queueUnit(barracks.id, odstSpec))
-        assertEquals(1, barracks.productionQueue.size) // Marine already finished during 14s setup wait
+        assertEquals(1, barracks.productionQueue.size) // Marine already finished during 26s setup wait
 
         // Cancel ODST and verify refund
         val supBeforeCancel = sim.supply
@@ -494,17 +495,17 @@ class GameSimulationTest {
         assertEquals(120, sim.supply.toInt())
         assertEquals(45, sim.credits.toInt())
 
-        // 30s on starter staffed Mine + HQ trickle (~3.65 Sup/s, ~1.28 Cr/s -> ~230 Sup, ~83 Cr)
+        // 30s on starter staffed Mine + staffed HQ (~1.85 Sup/s, ~0.64 Cr/s -> ~175 Sup, ~64 Cr [PH 15-20m pacing])
         repeat(600) { sim.tick(0.05f) }
-        assertTrue("30s Supply should be in deliberate setup range [200..260], was ${sim.supply}", sim.supply in 200f..260f)
-        assertTrue("30s Credits should be in deliberate setup range [70..100], was ${sim.credits}", sim.credits in 70f..100f)
+        assertTrue("30s Supply should be in deliberate setup range [160..200], was ${sim.supply}", sim.supply in 160f..200f)
+        assertTrue("30s Credits should be in deliberate setup range [55..80], was ${sim.credits}", sim.credits in 55f..80f)
         assertEquals(0, sim.wavesLaunched)
         assertEquals(0, sim.floodMass)
 
-        // 60s total (~339 Sup, ~122 Cr)
+        // 60s total (~231 Sup, ~83 Cr [PH 15-20m pacing])
         repeat(600) { sim.tick(0.05f) }
-        assertTrue("60s Supply should be in deliberate setup range [300..380], was ${sim.supply}", sim.supply in 300f..380f)
-        assertTrue("60s Credits should be in deliberate setup range [105..140], was ${sim.credits}", sim.credits in 105f..140f)
+        assertTrue("60s Supply should be in deliberate setup range [210..260], was ${sim.supply}", sim.supply in 210f..260f)
+        assertTrue("60s Credits should be in deliberate setup range [75..100], was ${sim.credits}", sim.credits in 75f..100f)
         assertEquals(0, sim.wavesLaunched)
         assertEquals(0, sim.floodMass)
     }

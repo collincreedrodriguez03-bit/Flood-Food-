@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ import com.example.game.sim.BuildingType
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.game.sim.SelectedBuildingInfo
 import com.example.game.sim.SelectedTransportInfo
+import com.example.game.sim.StaffPriority
 import com.example.game.sprites.SpriteAtlas
 import com.example.game.sprites.UnitSpriteId
 import com.example.ui.theme.AlertAmber
@@ -90,7 +92,7 @@ fun BuildMenuStrip(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "BUILD BASE [PLACEHOLDER] · Mine CR* [PH/PROPOSED]",
+                    text = "BUILD BASE [PH] · Power is LOCAL · Supply/CR*/Civ Cap GALAXY",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = UnscOliveBright,
                     maxLines = 1,
@@ -140,6 +142,21 @@ fun BuildMenuStrip(
                                 text = "S${bt.supplyCost}" + if (bt.creditCost > 0) " C${bt.creditCost}" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (affordable) AlertAmber else AlertRed,
+                            )
+                            val pwrText = when {
+                                bt.powerDelta > 0 -> "+${bt.powerDelta}P*"
+                                bt.powerDelta < 0 -> "${bt.powerDelta}P"
+                                else -> "0P"
+                            }
+                            Text(
+                                text = pwrText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when {
+                                    bt.powerDelta > 0 -> SuccessGreen
+                                    bt.powerDelta < 0 -> PassiveBlue
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
                             )
                         }
                     }
@@ -226,14 +243,15 @@ fun SelectedBuildingPanel(
     assignedCivs: Int = 0,
     onStaffPlus: (Int) -> Unit = { _ -> onAutoStaff() },
     onStaffMinus: (Int) -> Unit = {},
+    onStaffPriority: (Int, StaffPriority) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     Surface(
         color = HudScrimStrong,
         shape = MaterialTheme.shapes.small,
         modifier = modifier
-            .widthIn(min = 230.dp, max = 360.dp)
-            .border(1.dp, PanelBorder, MaterialTheme.shapes.small)
+            .widthIn(min = 240.dp, max = 380.dp)
+            .border(1.dp, if (info.inactiveReason != null) AlertRed else PanelBorder, MaterialTheme.shapes.small)
             .padding(8.dp)
             .testTag("selected_building_panel"),
     ) {
@@ -244,18 +262,46 @@ fun SelectedBuildingPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = info.displayName.uppercase(),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = UnscOliveBright,
+                        )
+                        if (info.inactiveReason != null) {
+                            Surface(
+                                color = AlertRed.copy(alpha = 0.24f),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                modifier = Modifier
+                                    .border(1.dp, AlertRed, MaterialTheme.shapes.extraSmall)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .testTag("building_inactive_badge"),
+                            ) {
+                                Text(
+                                    text = "⚠ ${info.inactiveReason}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = AlertRed,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    val pwrTag = when {
+                        info.powerDelta > 0 -> "+${info.powerDelta}P"
+                        info.powerDelta < 0 -> if (info.isPowered) "${info.powerDelta}P OK" else "NEED POWER"
+                        else -> "Local Pwr ${info.powerEfficiencyPercent}%"
+                    }
                     Text(
-                        text = info.displayName.uppercase(),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = UnscOliveBright,
-                    )
-                    Text(
-                        text = "HP ${info.hp}/${info.maxHp} · Staff ${info.staffCount}/${info.maxStaff} · Pwr ${info.powerEfficiencyPercent}%",
+                        text = "HP ${info.hp}/${info.maxHp} · Staff ${info.staffCount}/${info.maxStaff} · $pwrTag",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (!info.isPowered) AlertRed else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (info.maxStaff > 0) {
                         val slotNote = when {
+                            info.staffPriority == StaffPriority.OFF -> "AUTO OFF · Civs ${idleCivs}i/${assignedCivs}w"
                             info.staffCount >= info.maxStaff -> "FULL · Civs ${idleCivs} idle / ${assignedCivs} work"
                             idleCivs == 0 && assignedCivs == 0 -> "NO CIVILIANS — train at HQ"
                             idleCivs == 0 -> "0 idle · + reassigns from base"
@@ -264,7 +310,7 @@ fun SelectedBuildingPanel(
                         Text(
                             text = slotNote,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (info.staffCount >= info.maxStaff) AlertAmber else UnscOliveBright,
+                            color = if (info.staffPriority == StaffPriority.OFF || info.staffCount >= info.maxStaff) AlertAmber else UnscOliveBright,
                             maxLines = 1,
                         )
                     }
@@ -289,6 +335,85 @@ fun SelectedBuildingPanel(
                 }
             }
 
+            // Build 1.0.19: Auto-staff priority selector (High / Normal / Off)
+            if (info.maxStaff > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "AUTO:",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    StaffPriority.entries.forEach { prio ->
+                        val active = info.staffPriority == prio
+                        Surface(
+                            color = when {
+                                active && prio == StaffPriority.HIGH -> UnscOliveBright.copy(alpha = 0.25f)
+                                active && prio == StaffPriority.OFF -> AlertAmber.copy(alpha = 0.22f)
+                                active -> PassiveBlue.copy(alpha = 0.22f)
+                                else -> PanelDark
+                            },
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .border(
+                                    if (active) 1.5.dp else 1.dp,
+                                    if (active) (if (prio == StaffPriority.OFF) AlertAmber else UnscOliveBright) else PanelBorder,
+                                    MaterialTheme.shapes.extraSmall,
+                                )
+                                .clickable(onClickLabel = "Set staff priority ${prio.label}") {
+                                    onStaffPriority(info.entityId, prio)
+                                }
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "Auto-staff priority ${prio.label}, ${if (active) "selected" else "not selected"}"
+                                }
+                                .testTag("staff_prio_${prio.name.lowercase()}"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                Text(
+                                    text = (if (active) "● " else "") + prio.label.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    ),
+                                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Build 1.0.19: Slow civilian auto-spawn readout on HQ / Habitat [PH 45s]
+            val spawnRatio = info.civSpawnProgressRatio
+            val spawnRem = info.civSpawnRemainingSec
+            if (spawnRatio != null && spawnRem != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (spawnRem > 0f) {
+                            "Civ Spawn: ${spawnRem.toInt()}s / 45s [PH]"
+                        } else {
+                            "Civ Spawn: PAUSED (AT GALAXY CAP)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (spawnRem > 0f) PassiveBlue else AlertAmber,
+                        maxLines = 1,
+                    )
+                    if (spawnRem > 0f) {
+                        LinearProgressIndicator(
+                            progress = { spawnRatio },
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                            color = PassiveBlue,
+                            trackColor = PanelDark,
+                        )
+                    }
+                }
+            }
+
             if (info.canProduce) {
                 // Unit production buttons
                 Row(
@@ -298,30 +423,71 @@ fun SelectedBuildingPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     info.options.forEach { spec ->
-                        val ok = supply >= spec.supplyCost && credits >= spec.creditCost
+                        val lockReason = info.lockedReasonBySprite[spec.spriteId]
+                        val isLocked = lockReason != null
+                        val ok = !isLocked && supply >= spec.supplyCost && credits >= spec.creditCost
                         Surface(
-                            color = if (ok) Color(0xFF212B20) else Color(0xFF251B1A),
+                            color = when {
+                                isLocked -> Color(0xFF1D1D24)
+                                ok -> Color(0xFF212B20)
+                                else -> Color(0xFF251B1A)
+                            },
                             shape = MaterialTheme.shapes.extraSmall,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .widthIn(min = 60.dp)
-                                .border(1.dp, if (ok) UnscOliveBright.copy(alpha = 0.65f) else AlertRed.copy(alpha = 0.65f), MaterialTheme.shapes.extraSmall)
-                                .clickable(onClickLabel = "Queue ${spec.label}") { onQueueUnit(info.entityId, spec) }
+                                .widthIn(min = 68.dp)
+                                .border(
+                                    1.dp,
+                                    when {
+                                        isLocked -> AlertAmber.copy(alpha = 0.7f)
+                                        ok -> UnscOliveBright.copy(alpha = 0.65f)
+                                        else -> AlertRed.copy(alpha = 0.65f)
+                                    },
+                                    MaterialTheme.shapes.extraSmall,
+                                )
+                                .clickable(
+                                    enabled = !isLocked,
+                                    onClickLabel = if (isLocked) "${spec.label} locked" else "Queue ${spec.label}",
+                                ) { onQueueUnit(info.entityId, spec) }
                                 .semantics(mergeDescendants = true) {
-                                    contentDescription = "Queue ${spec.label}, Supply ${spec.supplyCost}, Credits ${spec.creditCost}, ${if (ok) "ready" else "insufficient resources"}"
+                                    contentDescription = if (isLocked) {
+                                        "${spec.label} locked: $lockReason"
+                                    } else {
+                                        "Queue ${spec.label}, Supply ${spec.supplyCost}, Credits ${spec.creditCost}, ${if (ok) "ready" else "insufficient resources"}"
+                                    }
                                 }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                                 .testTag("queue_btn_${spec.spriteId.name.lowercase()}"),
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                PixelIconPreview(spriteId = spec.spriteId, sizeDp = 28)
-                                Text((if (ok) "" else "! ") + spec.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    PixelIconPreview(spriteId = spec.spriteId, sizeDp = 28)
+                                    if (isLocked) {
+                                        Icon(
+                                            Icons.Filled.Lock,
+                                            contentDescription = null,
+                                            tint = AlertAmber,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    }
+                                }
                                 Text(
-                                    "S${spec.supplyCost}" + if (spec.creditCost > 0) " C${spec.creditCost}" else "",
+                                    (if (isLocked) "LOCK " else if (ok) "" else "! ") + spec.label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (ok) AlertAmber else AlertRed,
+                                    color = if (isLocked) AlertAmber else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
                                 )
-                                if (spec.labelTag != null) {
+                                Text(
+                                    if (isLocked) {
+                                        lockReason!!
+                                    } else {
+                                        "S${spec.supplyCost}" + if (spec.creditCost > 0) " C${spec.creditCost}" else ""
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isLocked) AlertAmber else if (ok) AlertAmber else AlertRed,
+                                    maxLines = 1,
+                                )
+                                if (!isLocked && spec.labelTag != null) {
                                     Text(
                                         spec.labelTag,
                                         style = MaterialTheme.typography.labelSmall,

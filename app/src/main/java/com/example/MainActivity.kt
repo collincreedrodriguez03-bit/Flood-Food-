@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
                         onAutoStaff = vm::autoStaffBuildings,
                         onStaffPlus = vm::staffBuildingPlus,
                         onStaffMinus = vm::staffBuildingMinus,
+                        onStaffPriority = vm::setBuildingStaffPriority,
                         onToggleWrapGrid = vm::toggleWrapGrid,
                         onToggleEventLog = vm::toggleEventLog,
                         onToggleObjectiveCard = vm::toggleObjectiveCard,

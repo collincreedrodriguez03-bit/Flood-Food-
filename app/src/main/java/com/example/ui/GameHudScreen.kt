@@ -97,6 +97,7 @@ import com.example.game.sim.LocationBiome
 import com.example.game.sim.LocationOwner
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
+import com.example.game.sim.StaffPriority
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.FloodToxic
@@ -128,6 +129,7 @@ fun GameHudScreen(
     onAutoStaff: () -> Unit,
     onStaffPlus: (Int) -> Unit = {},
     onStaffMinus: (Int) -> Unit = {},
+    onStaffPriority: (Int, StaffPriority) -> Unit = { _, _ -> },
     onToggleWrapGrid: () -> Unit,
     onToggleEventLog: () -> Unit,
     onToggleObjectiveCard: () -> Unit = {},
@@ -286,16 +288,16 @@ fun GameHudScreen(
                     ) {
                         LogisticsPill("SUP", "${snap.supply}", AlertAmber, a11yLabel = "Supply ${snap.supply}")
                         LogisticsPill(
-                            "PWR",
+                            "L.PWR",
                             "${snap.powerUsed}/${snap.powerProduced}",
                             if (snap.powerUsed <= snap.powerProduced) PassiveBlue else AlertRed,
-                            a11yLabel = "Power used ${snap.powerUsed} of ${snap.powerProduced}",
+                            a11yLabel = "Local ${snap.activeSectorName} power used ${snap.powerUsed} of ${snap.powerProduced}",
                         )
                         LogisticsPill(
                             "CIV",
-                            "${snap.unscIdleCivilians}i/${snap.unscAssignedCivilians}w",
+                            "${snap.unscCivilians}/${snap.civilianCap} (${snap.unscIdleCivilians}i/${snap.unscAssignedCivilians}w)",
                             UnscOliveBright,
-                            a11yLabel = "Civilians ${snap.unscCivilians} of ${snap.civilianCap}, ${snap.unscIdleCivilians} idle, ${snap.unscAssignedCivilians} assigned",
+                            a11yLabel = "Galaxy civilians ${snap.unscCivilians} of ${snap.civilianCap}, local ${snap.unscIdleCivilians} idle, ${snap.unscAssignedCivilians} working",
                         )
                         LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}")
                         LogisticsPill(
@@ -727,6 +729,7 @@ fun GameHudScreen(
                         assignedCivs = snap.unscAssignedCivilians,
                         onStaffPlus = onStaffPlus,
                         onStaffMinus = onStaffMinus,
+                        onStaffPriority = onStaffPriority,
                         modifier = Modifier.displayCutoutPadding().padding(start = 8.dp),
                     )
                 }
