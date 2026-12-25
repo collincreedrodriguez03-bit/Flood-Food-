@@ -236,7 +236,7 @@ class GameSimulationTest {
         sim.startGame()
         val baseCap = sim.computeCivilianCap()
         assertNotNull(sim.placeBuilding(BuildingType.HABITAT, sim.hqPos.first - 192f, sim.hqPos.second - 128f))
-        assertEquals(baseCap + PlaceholderTuning.HABITAT_BONUS_1, sim.computeCivilianCap())
+        assertEquals(baseCap + PlaceholderTuning.HABITAT_BONUS_1_2, sim.computeCivilianCap())
 
         val supStart = sim.supply
         val crStart = sim.credits

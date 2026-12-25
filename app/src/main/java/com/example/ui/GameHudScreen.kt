@@ -295,9 +295,15 @@ fun GameHudScreen(
                         )
                         LogisticsPill(
                             "CIV",
-                            "${snap.unscCivilians}/${snap.civilianCap} (${snap.unscIdleCivilians}i/${snap.unscAssignedCivilians}w)",
+                            "${snap.unscCivilians}/${snap.civilianCap} • ${snap.unscIdleCivilians} idle • ${snap.unscAssignedCivilians} work",
                             UnscOliveBright,
-                            a11yLabel = "Galaxy civilians ${snap.unscCivilians} of ${snap.civilianCap}, local ${snap.unscIdleCivilians} idle, ${snap.unscAssignedCivilians} working",
+                            a11yLabel = "Galaxy civilians ${snap.unscCivilians} of ${snap.civilianCap}, ${snap.unscIdleCivilians} idle, ${snap.unscAssignedCivilians} working, spawn every ${snap.civSpawnIntervalSec.toInt()} seconds placeholder",
+                        )
+                        LogisticsPill(
+                            "SPN*",
+                            "${snap.civSpawnIntervalSec.toInt()}s",
+                            PassiveBlue,
+                            a11yLabel = "Civilian spawn interval ${snap.civSpawnIntervalSec.toInt()} seconds placeholder, 45 minus 3 per Habitat minimum 20",
                         )
                         LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}")
                         LogisticsPill(
@@ -743,6 +749,7 @@ fun GameHudScreen(
                         BuildMenuStrip(
                             supply = snap.supply,
                             credits = snap.credits,
+                            nextHabitatCapBonus = snap.nextHabitatCapBonus,
                             onSelectBuilding = onSelectBuildingToBuild,
                             onClose = onToggleBuildMenu,
                         )

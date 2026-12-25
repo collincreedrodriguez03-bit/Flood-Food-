@@ -73,7 +73,7 @@ enum class InteractionMode {
  * Not locked canon numbers; subject to audit once final balance pass is approved.
  */
 object PlaceholderTuning {
-    const val BUILD_VERSION = "Build 1.0.19"
+    const val BUILD_VERSION = "Build 1.0.20"
 
     // 3200x3200 non-wrapping Planet/Ring Box Arena placeholder for wide base separation
     const val WORLD_WIDTH = 3200f
@@ -175,12 +175,14 @@ object PlaceholderTuning {
     const val INITIAL_SUPPLY = 120f
     const val INITIAL_CREDITS = 45f
     const val BASE_CIVILIAN_CAP = 6 // [PH] HQ base cap before Habitats
-    const val HABITAT_BONUS_1 = 7 // LOCKED: 1st Habitat +7 cap
-    const val HABITAT_BONUS_2 = 6 // LOCKED: 2nd Habitat +6 cap
-    const val HABITAT_BONUS_3 = 5 // LOCKED: 3rd Habitat +5 cap
-    const val HABITAT_BONUS_4_PLUS = 4 // LOCKED: 4th+ Habitat +4 cap each
-    const val CIV_SPAWN_INTERVAL_SEC = 45f // [PH] 1 civilian every 45s when below galaxy-wide cap
-    const val ELITE_UNLOCK_TIME_SEC = 600f // [PH] 10 minutes elapsed unlocks elites if Hive not discovered
+    const val HABITAT_BONUS_1_2 = 7 // LOCKED: Habitats 1-2 +7 cap each
+    const val HABITAT_BONUS_3_4 = 6 // LOCKED: Habitats 3-4 +6 cap each
+    const val HABITAT_BONUS_5_6 = 5 // LOCKED: Habitats 5-6 +5 cap each
+    const val HABITAT_BONUS_7_PLUS = 4 // LOCKED: Habitats 7+ +4 cap each
+    const val CIV_SPAWN_INTERVAL_SEC = 45f // [PH] base 45s per civilian
+    const val CIV_SPAWN_REDUCTION_PER_HABITAT_SEC = 3f // [PH] -3s per galaxy Habitat
+    const val CIV_SPAWN_MIN_INTERVAL_SEC = 20f // [PH] floor 20s per civilian
+    const val ELITE_UNLOCK_TIME_SEC = 480f // [PH] 8:00 elapsed unlocks elites if Hive not discovered
     const val MINE_SUPPLY_PER_STAFF_PER_SEC = 0.85f // [PH] 1.70/s w/ 2 staff (~102/min)
     const val MINE_CREDIT_PER_STAFF_PER_SEC = 0.28f // [PH] 0.56/s w/ 2 staff (~33.6/min)
     const val MINE_UNSTAFFED_TRICKLE = 0f // Build 1.0.19: unstaffed Mine MUST produce 0
@@ -189,19 +191,31 @@ object PlaceholderTuning {
     const val HQ_CREDIT_TRICKLE = 0.08f // [PH] HQ staffed only (0 if unstaffed)
     const val MAX_PRODUCTION_QUEUE = 5
 
-    /** Diminishing galaxy-wide Habitat civilian cap bonus: +7, +6, +5, +4, +4, ... */
+    /** Paired diminishing bonus for a specific 1-based Habitat index: +7/+7/+6/+6/+5/+5/+4+. */
+    fun habitatCapBonusAtIndex(oneBasedIndex: Int): Int = when (oneBasedIndex) {
+        1, 2 -> HABITAT_BONUS_1_2
+        3, 4 -> HABITAT_BONUS_3_4
+        5, 6 -> HABITAT_BONUS_5_6
+        else -> HABITAT_BONUS_7_PLUS
+    }
+
+    /** Next Habitat cap bonus given the current galaxy-wide Habitat count. */
+    fun nextHabitatCapBonus(currentHabitatCount: Int): Int =
+        habitatCapBonusAtIndex(currentHabitatCount.coerceAtLeast(0) + 1)
+
+    /** Paired diminishing galaxy-wide Habitat cap bonus: +7, +7, +6, +6, +5, +5, +4, +4, ... */
     fun habitatCapBonusForCount(habitatCount: Int): Int {
         var total = 0
         for (i in 1..habitatCount.coerceAtLeast(0)) {
-            total += when (i) {
-                1 -> HABITAT_BONUS_1
-                2 -> HABITAT_BONUS_2
-                3 -> HABITAT_BONUS_3
-                else -> HABITAT_BONUS_4_PLUS
-            }
+            total += habitatCapBonusAtIndex(i)
         }
         return total
     }
+
+    /** [PH] Civilian spawn interval: 45s base, -3s per galaxy Habitat, floor 20s. */
+    fun civilianSpawnIntervalSec(habitatCount: Int): Float =
+        (CIV_SPAWN_INTERVAL_SEC - habitatCount.coerceAtLeast(0) * CIV_SPAWN_REDUCTION_PER_HABITAT_SEC)
+            .coerceAtLeast(CIV_SPAWN_MIN_INTERVAL_SEC)
 
     // Bug 44: Orbital Salvo, Embark/Pelican transport & air dock constants [PH]
     const val ORBITAL_SUPPORT_COOLDOWN_SEC = 12f // [PH] seconds between orbital salvos
@@ -432,6 +446,8 @@ data class SelectedBuildingInfo(
     val powerDelta: Int = 0,
     val civSpawnProgressRatio: Float? = null,
     val civSpawnRemainingSec: Float? = null,
+    val civSpawnIntervalSec: Float? = null,
+    val nextHabitatCapBonus: Int? = null,
     val lockedReasonBySprite: Map<UnitSpriteId, String> = emptyMap(),
 )
 
@@ -519,8 +535,10 @@ data class SimSnapshot(
     // Build 1.0.19 economy, Habitat, civ spawn & elite lock telemetry [PH]
     val civSpawnProgressRatio: Float = 0f,
     val civSpawnRemainingSec: Float = 0f,
+    val civSpawnIntervalSec: Float = PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC,
     val civSpawnActive: Boolean = false,
     val elitesUnlocked: Boolean = false,
     val eliteUnlockReason: String = "",
     val totalGalaxyHabitats: Int = 0,
+    val nextHabitatCapBonus: Int = PlaceholderTuning.HABITAT_BONUS_1_2,
 )

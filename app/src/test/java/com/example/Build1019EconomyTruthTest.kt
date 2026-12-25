@@ -33,23 +33,26 @@ class Build1019EconomyTruthTest {
         sim.startGame()
 
         val base = PlaceholderTuning.BASE_CIVILIAN_CAP
-        assertEquals(base, sim.computeCivilianCap())
+        assertEquals(6, base)
+        assertEquals(6, sim.computeCivilianCap())
         assertEquals(0, sim.computeTotalGalaxyHabitats())
 
-        // Habitat 1 on Jungle -> +7
+        // Pure curve verification: 1..8 Habitats -> totals 13, 20, 26, 32, 37, 42, 46, 50
+        val expectedTotals = listOf(13, 20, 26, 32, 37, 42, 46, 50)
+        expectedTotals.forEachIndexed { idx, expected ->
+            val count = idx + 1
+            assertEquals("Habitat $count cap mismatch", expected, base + PlaceholderTuning.habitatCapBonusForCount(count))
+        }
+
+        // Habitats 1, 2, 3 on Jungle -> 13, 20, 26
         val h1 = sim.spawnUnscBuilding(BuildingType.HABITAT, sim.hqPos.first + 180f, sim.hqPos.second - 120f)
-        assertEquals(1, sim.computeTotalGalaxyHabitats())
-        assertEquals(base + 7, sim.computeCivilianCap())
-
-        // Habitat 2 on Jungle -> +6 (total +13)
+        assertEquals(13, sim.computeCivilianCap())
         val h2 = sim.spawnUnscBuilding(BuildingType.HABITAT, sim.hqPos.first + 260f, sim.hqPos.second - 120f)
-        assertEquals(base + 7 + 6, sim.computeCivilianCap())
-
-        // Habitat 3 on Jungle -> +5 (total +18)
+        assertEquals(20, sim.computeCivilianCap())
         sim.spawnUnscBuilding(BuildingType.HABITAT, sim.hqPos.first + 340f, sim.hqPos.second - 120f)
-        assertEquals(base + 7 + 6 + 5, sim.computeCivilianCap())
+        assertEquals(26, sim.computeCivilianCap())
 
-        // Habitat 4 & 5 on Desert/Frozen (switch -> place -> return) -> +4 each (total +26)
+        // Habitats 4, 5 on Desert -> 32, 37
         val desert = sim.strategicLocations.first { it.id == SpaceCatalog.ID_DESERT }
         sim.spaceActors.first { it.kind == com.example.game.sim.SpaceActorKind.UNSC_TRANSPORT }.apply {
             x = desert.x
@@ -57,7 +60,11 @@ class Build1019EconomyTruthTest {
         }
         assertTrue(sim.travelToLocation(SpaceCatalog.ID_DESERT))
         sim.spawnUnscBuilding(BuildingType.HABITAT, 600f, 2400f)
+        assertEquals(32, sim.computeCivilianCap())
+        sim.spawnUnscBuilding(BuildingType.HABITAT, 680f, 2400f)
+        assertEquals(37, sim.computeCivilianCap())
 
+        // Habitats 6, 7, 8 on Frozen -> 42, 46, 50
         val frozen = sim.strategicLocations.first { it.id == SpaceCatalog.ID_FROZEN }
         sim.spaceActors.first { it.kind == com.example.game.sim.SpaceActorKind.UNSC_TRANSPORT }.apply {
             x = frozen.x
@@ -65,41 +72,42 @@ class Build1019EconomyTruthTest {
         }
         assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
         sim.spawnUnscBuilding(BuildingType.HABITAT, 600f, 2400f)
+        assertEquals(42, sim.computeCivilianCap())
+        sim.spawnUnscBuilding(BuildingType.HABITAT, 680f, 2400f)
+        assertEquals(46, sim.computeCivilianCap())
+        sim.spawnUnscBuilding(BuildingType.HABITAT, 760f, 2400f)
+        assertEquals(50, sim.computeCivilianCap())
 
+        // Return to Jungle -> galaxy total remains 8 Habitats / cap 50
         val jungle = sim.strategicLocations.first { it.id == SpaceCatalog.ID_JUNGLE }
         sim.spaceActors.first { it.kind == com.example.game.sim.SpaceActorKind.UNSC_TRANSPORT }.apply {
             x = jungle.x
             y = jungle.y
         }
         assertTrue(sim.travelToLocation(SpaceCatalog.ID_JUNGLE))
+        assertEquals(8, sim.computeTotalGalaxyHabitats())
+        assertEquals(50, sim.computeCivilianCap())
 
-        assertEquals(5, sim.computeTotalGalaxyHabitats())
-        assertEquals(base + 7 + 6 + 5 + 4 + 4, sim.computeCivilianCap())
-
-        // Push civilian count above post-loss cap, then destroy h1 & h2 — must NOT kill civilians, must stop spawning!
-        while (sim.computeTotalPlayerCivilians() < base + 8) {
-            sim.spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, sim.hqPos.first + 40f, sim.hqPos.second + 40f)
-        }
-        val civsBeforeLoss = sim.computeTotalPlayerCivilians()
-        h1.hp = 0f
-        h1.alive = false
-        h2.hp = 0f
-        h2.alive = false
-        sim.tick(0.05f)
-        // Only 3 Habitats left -> cap drops from +26 to +18 (or if we remove all Habitats below civsBeforeLoss)
+        // Destroy all 3 Jungle Habitats -> 5 Habitats left -> cap drops from 50 to 37
+        h1.hp = 0f; h1.alive = false
+        h2.hp = 0f; h2.alive = false
         sim.entities.filter { it.buildingType == BuildingType.HABITAT }.forEach {
             it.hp = 0f
             it.alive = false
         }
-        val desertCapTest = sim.computeCivilianCap() // base + 7 + 6 = 19, while civsBeforeLoss = 14
-        while (sim.computeTotalPlayerCivilians() < desertCapTest + 2) {
+        sim.tick(0.05f)
+        assertEquals(5, sim.computeTotalGalaxyHabitats())
+        assertEquals(37, sim.computeCivilianCap())
+
+        // Push civilian count above post-loss cap (39 > 37) -> must NOT kill civilians, must stop spawning!
+        while (sim.computeTotalPlayerCivilians() < 39) {
             sim.spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, sim.hqPos.first + 50f, sim.hqPos.second + 50f)
         }
         val overCapCivs = sim.computeTotalPlayerCivilians()
+        assertEquals(39, overCapCivs)
         assertTrue(overCapCivs > sim.computeCivilianCap())
 
-        // Advance 60 seconds -> zero civs killed, zero new civs spawned!
-        repeat(1200) { sim.tick(0.05f) }
+        repeat(1200) { sim.tick(0.05f) } // 60 seconds
         assertEquals("Over-cap civilians must NOT be killed", overCapCivs, sim.computeTotalPlayerCivilians())
         assertEquals(0f, sim.civilianSpawnTimerSec, 0.001f)
     }
@@ -145,16 +153,16 @@ class Build1019EconomyTruthTest {
         val vehFac = sim.spawnUnscBuilding(BuildingType.VEHICLE_FACTORY, hq.x + 260f, hq.y)
         val airpad = sim.spawnUnscBuilding(BuildingType.AIRPAD, hq.x + 340f, hq.y)
 
-        // Default priority: Mine (2) -> Reactor (1) -> Barracks (1) -> VehFac (1) == 5 starter civs
+        // Local power used = 6+8+12+14 = 40. Reactor (+30) leaves 10 deficit -> HQ (+15) staffs next (45>=40), then Mine (2) -> Barracks (1)!
         val assigned = sim.autoAssignIdleStaffLocal()
         assertEquals(5, assigned)
         val counts = sim.computeStaffCounts()
-        assertEquals(2, counts[mine.id] ?: 0)
         assertEquals(1, counts[reactor.id] ?: 0)
+        assertEquals(1, counts[hq.id] ?: 0)
+        assertEquals(2, counts[mine.id] ?: 0)
         assertEquals(1, counts[barracks.id] ?: 0)
-        assertEquals(1, counts[vehFac.id] ?: 0)
+        assertEquals(0, counts[vehFac.id] ?: 0)
         assertEquals(0, counts[airpad.id] ?: 0)
-        assertEquals(0, counts[hq.id] ?: 0)
 
         // Manual unassign on Mine MUST set OFF and prevent auto-staff from immediately grabbing worker back!
         val minus = sim.staffBuildingMinus(mine.id)
@@ -290,11 +298,11 @@ class Build1019EconomyTruthTest {
         assertTrue("Expected Ring stage >= HIVE, got ${sim.floodStage}", sim.floodStage.ordinal >= FloodStage.HIVE.ordinal)
         assertTrue("Hive stage discovered must unlock elites", sim.areElitesUnlocked())
 
-        // Separate fresh sim: 10 minutes elapsed [PH] unlocks elites even without discovery
+        // Separate fresh sim: 8:00 elapsed [PH] unlocks elites even without discovery
         val simTime = GameSimulation()
         simTime.startGame()
-        repeat(12_005) { simTime.tick(0.05f) } // 600.25s
-        assertTrue("10 minutes elapsed [PH] must unlock elites", simTime.areElitesUnlocked())
+        repeat(9_605) { simTime.tick(0.05f) } // 480.25s
+        assertTrue("8:00 elapsed [PH] must unlock elites", simTime.areElitesUnlocked())
     }
 
     @Test

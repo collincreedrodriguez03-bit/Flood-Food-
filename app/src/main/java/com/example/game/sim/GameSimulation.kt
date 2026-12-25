@@ -663,7 +663,7 @@ class GameSimulation(
         }
         if (bldg.buildingType != spec.producer) return false
         if (isEliteUnit(spec.spriteId) && !areElitesUnlocked()) {
-            val reason = eliteLockReason() ?: "LOCKED: Hive stage discovered or 10:00 elapsed [PH]"
+            val reason = eliteLockReason() ?: "LOCKED: Hive stage discovered or 8:00 elapsed [PH]"
             logEvent("LOCKED", "${spec.label} $reason", isAlert = true)
             return false
         }
@@ -675,7 +675,7 @@ class GameSimulation(
         }
         if (spec.isCivilian) {
             if (computeTotalPlayerCivilians() + computeTotalQueuedCivilians() >= computeCivilianCap()) {
-                logEvent("CAP", "Build Habitat for more galaxy Civilian cap (+7/+6/+5/+4)! [PH]", isAlert = true)
+                logEvent("CAP", "Build Habitat for more galaxy Civilian cap (+7/+7/+6/+6/+5/+5/+4+)! [PH]", isAlert = true)
                 return false
             }
         }
@@ -750,26 +750,52 @@ class GameSimulation(
         return StaffActionResult(1, msg)
     }
 
+    private fun isLocalPowerShort(staffCounts: Map<Int, Int>): Boolean {
+        var produced = 0
+        var used = 0
+        for (e in entities) {
+            if (!e.alive || e.faction != Faction.UNSC) continue
+            when (e.kind) {
+                EntityKind.UNSC_BUILDING -> {
+                    val bt = e.buildingType ?: continue
+                    val sCount = staffCounts[e.id] ?: 0
+                    if (bt.powerDelta > 0) {
+                        if (sCount > 0) produced += bt.powerDelta
+                    } else if (bt.powerDelta < 0) {
+                        used += -bt.powerDelta
+                    }
+                }
+                EntityKind.PASSIVE_BUILDING -> {
+                    if (e.spriteId == UnitSpriteId.BLDG_POWER_PLANT && (staffCounts[e.id] ?: 0) > 0) {
+                        produced += 18
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return used > produced
+    }
+
+    private fun autoStaffOrderRank(bldg: SimEntity, powerShort: Boolean): Int {
+        if (powerShort) {
+            return when {
+                bldg.buildingType == BuildingType.REACTOR || bldg.spriteId == UnitSpriteId.BLDG_POWER_PLANT -> 0
+                bldg.buildingType == BuildingType.HQ -> 1
+                else -> 2 + buildingStaffTier(bldg.buildingType)
+            }
+        }
+        return buildingStaffTier(bldg.buildingType)
+    }
+
     /**
-     * Build 1.0.19: Local-only automatic staffing of idle UNSC civilians.
-     * Priority: HIGH before NORMAL (OFF skipped), then Mine > Reactor > Barracks > Vehicle Factory > Airpad > HQ.
-     * Civilian bodies stay strictly local to their planet/Ring (no cross-location teleport staffing).
+     * Build 1.0.20: Local-only automatic staffing of idle UNSC civilians.
+     * Priority: HIGH before NORMAL (OFF never auto-staffed).
+     * When local Power is negative/short, Reactor/HQ power buildings staff before Mine.
+     * Otherwise Mine > Reactor > Barracks > Vehicle Factory > Airpad > HQ.
      */
     fun autoAssignIdleStaffLocal(): Int {
         val staffCounts = computeStaffCounts().toMutableMap()
         val aliveBuildingIds = entities.filter { it.isAnyPlayerBuilding }.map { it.id }.toHashSet()
-        val eligibleBuildings = entities
-            .filter { it.isAnyPlayerBuilding && maxStaffFor(it) > 0 && it.staffPriority != StaffPriority.OFF }
-            .filter { (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
-            .sortedWith(
-                compareBy<SimEntity>(
-                    { if (it.staffPriority == StaffPriority.HIGH) 0 else 1 },
-                    { buildingStaffTier(it.buildingType) },
-                    { it.id },
-                ),
-            )
-        if (eligibleBuildings.isEmpty()) return 0
-
         val idleCivs = entities.filter {
             it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.CIVILIAN &&
                 (it.assignedBuildingId == null || it.assignedBuildingId !in aliveBuildingIds) &&
@@ -778,14 +804,23 @@ class GameSimulation(
         if (idleCivs.isEmpty()) return 0
 
         var assigned = 0
-        for (bldg in eligibleBuildings) {
-            while ((staffCounts[bldg.id] ?: 0) < maxStaffFor(bldg) && idleCivs.isNotEmpty()) {
-                val nearest = idleCivs.minByOrNull { ArenaMath.distance(it.x, it.y, bldg.x, bldg.y) } ?: break
-                idleCivs.remove(nearest)
-                if (assignWorkerToBuilding(nearest, bldg)) {
-                    staffCounts[bldg.id] = (staffCounts[bldg.id] ?: 0) + 1
-                    assigned++
-                }
+        while (idleCivs.isNotEmpty()) {
+            val powerShort = isLocalPowerShort(staffCounts)
+            val target = entities
+                .filter { it.isAnyPlayerBuilding && maxStaffFor(it) > 0 && it.staffPriority != StaffPriority.OFF }
+                .filter { (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
+                .minWithOrNull(
+                    compareBy<SimEntity>(
+                        { if (it.staffPriority == StaffPriority.HIGH) 0 else 1 },
+                        { autoStaffOrderRank(it, powerShort) },
+                        { it.id },
+                    ),
+                ) ?: break
+            val nearest = idleCivs.minByOrNull { ArenaMath.distance(it.x, it.y, target.x, target.y) } ?: break
+            idleCivs.remove(nearest)
+            if (assignWorkerToBuilding(nearest, target)) {
+                staffCounts[target.id] = (staffCounts[target.id] ?: 0) + 1
+                assigned++
             }
         }
         return assigned
@@ -836,6 +871,7 @@ class GameSimulation(
         var assigned = 0
         for (civ in candidates) {
             val prevId = civ.assignedBuildingId
+            val powerShort = isLocalPowerShort(staffCounts)
             val target = priorityBuildings
                 .filter { it.id != prevId && (staffCounts[it.id] ?: 0) < maxStaffFor(it) }
                 .minByOrNull { b ->
@@ -844,7 +880,7 @@ class GameSimulation(
                         StaffPriority.NORMAL -> 1
                         StaffPriority.OFF -> 2
                     }
-                    prioTier * 100000f + buildingStaffTier(b.buildingType) * 10000f + ArenaMath.distance(civ.x, civ.y, b.x, b.y)
+                    prioTier * 100000f + autoStaffOrderRank(b, powerShort) * 10000f + ArenaMath.distance(civ.x, civ.y, b.x, b.y)
                 } ?: continue
             if (prevId != null) {
                 staffCounts[prevId] = ((staffCounts[prevId] ?: 1) - 1).coerceAtLeast(0)
@@ -957,7 +993,7 @@ class GameSimulation(
         return count
     }
 
-    /** Build 1.0.19: Diminishing galaxy-wide Habitat cap: Base +7 (1st), +6 (2nd), +5 (3rd), +4 (4th+). */
+    /** Build 1.0.19: Paired diminishing galaxy-wide Habitat cap: Base 6 +7/+7/+6/+6/+5/+5/+4+ (13, 20, 26, 32, 37, 42, 46, 50). */
     fun computeCivilianCap(): Int =
         PlaceholderTuning.BASE_CIVILIAN_CAP + PlaceholderTuning.habitatCapBonusForCount(computeTotalGalaxyHabitats())
 
@@ -1002,21 +1038,22 @@ class GameSimulation(
             civilianSpawnTimerSec = 0f
             return
         }
+        val intervalSec = PlaceholderTuning.civilianSpawnIntervalSec(computeTotalGalaxyHabitats())
         civilianSpawnTimerSec += dt
-        if (civilianSpawnTimerSec >= PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC) {
+        if (civilianSpawnTimerSec >= intervalSec) {
             civilianSpawnTimerSec = 0f
             val sx = ArenaMath.clampAxis(spawner.x + (rng.nextFloat() - 0.5f) * 28f, worldWidth, 24f)
             val sy = ArenaMath.clampAxis(spawner.y + spawner.radius + 22f, worldHeight, 24f)
             val civ = spawnCivilian(UnitSpriteId.CIV_WORKER, Faction.UNSC, sx, sy)
             civ.orderType = OrderType.IDLE
-            logEvent("POP", "New Civilian arrived at ${spawner.displayName} (${current + 1}/$cap) [PH 45s]")
+            logEvent("POP", "New Civilian arrived at ${spawner.displayName} (${current + 1}/$cap) [PH ${intervalSec.toInt()}s]")
             autoAssignIdleStaffLocal()
         }
     }
 
     /**
-     * Build 1.0.19: STRICTLY per-location Power calculation (Jungle Reactor CANNOT power Desert/Ring).
-     * Unstaffed Reactor / HQ / Power Plant produces ZERO Power.
+     * Build 1.0.19/1.0.20: STRICTLY per-location Power calculation (Jungle Reactor CANNOT power Desert/Ring).
+     * Unstaffed Reactor / HQ produces ZERO Power.
      * Unpowered grid (powerUsed > powerProduced) returns efficiency 0f so consumers halt cleanly.
      */
     fun computePowerStats(): Triple<Int, Int, Float> {
@@ -2665,7 +2702,7 @@ class GameSimulation(
 
         entities.removeAll { !it.alive }
 
-        // Build 1.0.19: Local-only auto-staffing + slow galaxy-wide civilian auto-spawn [PH 45s]
+        // Build 1.0.20: Local-only auto-staffing + slow galaxy-wide civilian auto-spawn [PH 45s - 3s/Hab, min 20s]
         autoStaffCooldownSec -= dt
         if (autoStaffCooldownSec <= 0f) {
             autoStaffCooldownSec = 0.5f
@@ -3680,12 +3717,14 @@ class GameSimulation(
             it.alive && it.faction == Faction.UNSC &&
                 (it.buildingType == BuildingType.HQ || it.buildingType == BuildingType.HABITAT)
         }
+        val civSpawnInterval = PlaceholderTuning.civilianSpawnIntervalSec(totalHabitats)
+        val nextHabBonus = PlaceholderTuning.nextHabitatCapBonus(totalHabitats)
         val civSpawnActive = hasLocalCivSpawner && galaxyUnscCivilians < civCap
         val civSpawnRatio = if (civSpawnActive) {
-            (civilianSpawnTimerSec / PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC).coerceIn(0f, 1f)
+            (civilianSpawnTimerSec / civSpawnInterval).coerceIn(0f, 1f)
         } else 0f
         val civSpawnRemSec = if (civSpawnActive) {
-            (PlaceholderTuning.CIV_SPAWN_INTERVAL_SEC - civilianSpawnTimerSec).coerceAtLeast(0f)
+            (civSpawnInterval - civilianSpawnTimerSec).coerceAtLeast(0f)
         } else 0f
 
         val unscArmy = entities.count { it.isCombatPlayerUnit }
@@ -3736,6 +3775,8 @@ class GameSimulation(
                 powerDelta = b.buildingType?.powerDelta ?: if (b.spriteId == UnitSpriteId.BLDG_POWER_PLANT) 18 else 0,
                 civSpawnProgressRatio = if (isCivSpawner) civSpawnRatio else null,
                 civSpawnRemainingSec = if (isCivSpawner) civSpawnRemSec else null,
+                civSpawnIntervalSec = if (isCivSpawner) civSpawnInterval else null,
+                nextHabitatCapBonus = if (b.buildingType == BuildingType.HABITAT || b.buildingType == BuildingType.HQ) nextHabBonus else null,
                 lockedReasonBySprite = lockedMap,
             )
         }
@@ -3951,10 +3992,12 @@ class GameSimulation(
             totalTrackedEntityCount = entities.count { it.alive } + spaceActors.count { it.alive },
             civSpawnProgressRatio = civSpawnRatio,
             civSpawnRemainingSec = civSpawnRemSec,
+            civSpawnIntervalSec = civSpawnInterval,
             civSpawnActive = civSpawnActive,
             elitesUnlocked = elitesUnlocked,
             eliteUnlockReason = eliteLockFull ?: "",
             totalGalaxyHabitats = totalHabitats,
+            nextHabitatCapBonus = nextHabBonus,
         )
     }
 }

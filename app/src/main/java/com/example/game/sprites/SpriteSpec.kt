@@ -335,7 +335,7 @@ enum class UnitSpriteId(
         slice1Playable = true,
     ),
     BLDG_POWER_PLANT(
-        "Power Plant",
+        "Reactor",
         64, 64,
         SpriteFaction.PASSIVE, SpriteCategory.PASSIVE_BUILDING,
         "Dual cooling stacks, blue coils",

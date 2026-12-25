@@ -73,6 +73,7 @@ import kotlin.math.roundToInt
 fun BuildMenuStrip(
     supply: Int,
     credits: Int,
+    nextHabitatCapBonus: Int = 7,
     onSelectBuilding: (BuildingType) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -158,6 +159,14 @@ fun BuildMenuStrip(
                                 },
                                 maxLines = 1,
                             )
+                            if (bt == BuildingType.HABITAT) {
+                                Text(
+                                    text = "+$nextHabitatCapBonus cap",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = UnscOliveBright,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -388,20 +397,31 @@ fun SelectedBuildingPanel(
                 }
             }
 
-            // Build 1.0.19: Slow civilian auto-spawn readout on HQ / Habitat [PH 45s]
+            // Build 1.0.20: Next Habitat cap bonus + dynamic civilian spawn readout [PH 45s - 3s/Hab, min 20s]
+            val nextBonus = info.nextHabitatCapBonus
+            if (nextBonus != null) {
+                Text(
+                    text = "Next Habitat +$nextBonus cap",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = UnscOliveBright,
+                    maxLines = 1,
+                )
+            }
             val spawnRatio = info.civSpawnProgressRatio
             val spawnRem = info.civSpawnRemainingSec
+            val spawnInt = info.civSpawnIntervalSec ?: 45f
             if (spawnRatio != null && spawnRem != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = if (spawnRem > 0f) {
-                            "Civ Spawn: ${spawnRem.toInt()}s / 45s [PH]"
+                            "Civ Spawn: ${spawnRem.toInt()}s / ${spawnInt.toInt()}s [PH] (45s−3s/Hab, min 20s)"
                         } else {
-                            "Civ Spawn: PAUSED (AT GALAXY CAP)"
+                            "Civ Spawn: PAUSED · ${spawnInt.toInt()}s [PH] (at cap)"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (spawnRem > 0f) PassiveBlue else AlertAmber,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (spawnRem > 0f) {
                         LinearProgressIndicator(
