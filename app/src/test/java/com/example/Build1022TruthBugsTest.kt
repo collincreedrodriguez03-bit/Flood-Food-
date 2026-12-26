@@ -80,7 +80,7 @@ class Build1022TruthBugsTest {
         assertEquals("Jungle Flood bodies must persist across leave/return", 3, afterReturn.floodBodies)
         assertEquals("Jungle Flood nest must persist across leave/return", 1, afterReturn.floodNests)
         assertEquals("Jungle 45% infestation must persist across leave/return", 45, afterReturn.infestationPercent)
-        assertEquals("Jungle Flood Mass must persist across leave/return", 45, afterReturn.floodMass)
+        assertEquals("Jungle Flood Mass must remain 0 on pod impact alone (Build 1.0.23)", 0, afterReturn.floodMass)
     }
 
     @Test
@@ -246,11 +246,26 @@ class Build1022TruthBugsTest {
         assertEquals("Empty bay", sim.prepareFleetCargoPreview())
         assertEquals("No transport at destination", sim.actualFleetCargoSummaryAt(SpaceCatalog.ID_FROZEN))
 
-        // 2. Convoy costs real Supply/Credit and grants NO free owner/base/defense/Hornet
+        // 2. Convoy requires real loaded cargo, costs real Supply/Credit, delivers exact cargo, and grants NO free owner/base/defense/Hornet
+        val blockedEmpty = sim.sendTransportConvoyWithResult(SpaceCatalog.ID_FROZEN)
+        assertFalse("Empty bay convoy must be blocked", blockedEmpty.ok)
+        assertTrue(blockedEmpty.reason.contains("EMPTY BAY"))
+
+        val pelican = sim.findTransport()!!
+        val marine = sim.entities.first { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.MARINE_SQUAD }
+        val marineId = marine.id
+        marine.x = pelican.x
+        marine.y = pelican.y
+        marine.selected = true
+        sim.orderSelectedEmbark(pelican.id)
+        assertTrue(sim.liftTransportToOrbit(pelican.id))
+
         val supBefore = sim.supply
         val crBefore = sim.credits
+        val fleetBeforeConvoy = sim.playerSpaceVehicles
         val convRes = sim.sendTransportConvoyWithResult(SpaceCatalog.ID_FROZEN)
-        assertTrue(convRes.ok)
+        assertTrue(convRes.reason, convRes.ok)
+        assertEquals("Convoy must reuse existing transport without spawning a duplicate", fleetBeforeConvoy, sim.playerSpaceVehicles)
         assertEquals(supBefore - PlaceholderTuning.CONVOY_SUPPLY_COST, sim.supply, 0.5f)
         assertEquals(crBefore - PlaceholderTuning.CONVOY_CREDIT_COST, sim.credits, 0.5f)
         repeat(260) { sim.tick(0.05f) }
@@ -259,6 +274,9 @@ class Build1022TruthBugsTest {
         assertFalse(frozen.hasPlayerBase)
         assertEquals(0f, frozen.orbitalDefenseHp, 0.01f)
         assertEquals(null, sim.entities.firstOrNull { it.spriteId == UnitSpriteId.HORNET })
+        assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
+        assertTrue("Convoy must deliver real embarked Marine to Frozen", sim.entities.any { it.id == marineId && it.alive })
+        assertTrue(sim.travelToLocation(SpaceCatalog.ID_JUNGLE))
 
         // 3. Fleet Strike dispatches existing real ship (no free ship spawned), enforces cooldown, and kills real Flood body
         val shipsBefore = sim.playerSpaceVehicles

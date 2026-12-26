@@ -358,6 +358,14 @@ fun SpaceOverlayHud(
                                 }
                             }
                             if (space.canControlSpace && !isCurrent) {
+                                val originCargo = space.locations.firstOrNull { it.id == space.activeLocationId }?.actualCargoSummary
+                                    ?: "No transport at origin"
+                                Text(
+                                    text = "Ready cargo: $originCargo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (originCargo.startsWith("Embarked")) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                )
                                 OutlinedButton(
                                     onClick = { onSendConvoy(selected.id) },
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_convoy_button"),

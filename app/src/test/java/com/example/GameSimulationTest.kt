@@ -433,10 +433,21 @@ class GameSimulationTest {
         assertTrue("Fleet control must remain unlocked with starting fleet", sim.snapshot().spaceState.canControlSpace)
         assertEquals(2, sim.playerSpaceVehicles)
 
-        // Build 1.0.22: paid transport convoy to Frozen Planet costs real Supply/Credit and grants NO free UNSC owner/base/defense HP
+        // Build 1.0.23: paid transport convoy requires real loaded cargo, costs real Supply/Credit, delivers exact cargo, and grants NO free UNSC owner/base/defense HP
+        val pelican = sim.findTransport()!!
+        val marine = sim.entities.first { it.alive && it.faction == Faction.UNSC && it.kind == EntityKind.MARINE_SQUAD }
+        val marineId = marine.id
+        marine.x = pelican.x
+        marine.y = pelican.y
+        marine.selected = true
+        sim.orderSelectedEmbark(pelican.id)
+        assertTrue(sim.liftTransportToOrbit(pelican.id))
+
         val supBeforeConvoy = sim.supply
         val crBeforeConvoy = sim.credits
+        val fleetBeforeConvoy = sim.playerSpaceVehicles
         assertTrue(sim.sendTransportConvoy(SpaceCatalog.ID_FROZEN))
+        assertEquals("Convoy must reuse existing transport without spawning a duplicate", fleetBeforeConvoy, sim.playerSpaceVehicles)
         assertTrue("Convoy must deduct real Supply [PH]", sim.supply < supBeforeConvoy)
         assertTrue("Convoy must deduct real Credits [PH]", sim.credits < crBeforeConvoy)
         repeat(260) { sim.tick(0.05f) }
@@ -444,6 +455,9 @@ class GameSimulationTest {
         assertEquals("Convoy must NOT grant free UNSC owner", LocationOwner.PASSIVE, frozenAfter.owner)
         assertFalse("Convoy must NOT grant free player base", frozenAfter.hasPlayerBase)
         assertEquals("Convoy must NOT grant free orbital defense HP", 0f, frozenAfter.orbitalDefenseHp, 0.01f)
+        assertTrue(sim.travelToLocation(SpaceCatalog.ID_FROZEN))
+        assertTrue("Convoy must deliver real embarked Marine to Frozen", sim.entities.any { it.id == marineId && it.alive })
+        assertTrue(sim.travelToLocation(SpaceCatalog.ID_JUNGLE))
 
         // Test real fleet strike against Ring (dispatches existing ship, spawns NO free ship)
         val ringId = sim.floodStartRingId

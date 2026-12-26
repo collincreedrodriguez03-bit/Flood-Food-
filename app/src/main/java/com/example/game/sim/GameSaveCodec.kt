@@ -513,6 +513,7 @@ object GameSaveCodec {
                     put("angleDeg", a.angleDeg.toDouble())
                     put("detectedByPlayer", a.detectedByPlayer)
                     put("cargoUnits", encodeEntities(a.cargoUnits))
+                    put("isConvoyDelivery", a.isConvoyDelivery)
                     put("alive", a.alive)
                 },
             )
@@ -559,6 +560,7 @@ object GameSaveCodec {
                     angleDeg = o.getDouble("angleDeg").toFloat(),
                     detectedByPlayer = o.getBoolean("detectedByPlayer"),
                     cargoUnits = decodeEntities(o.getJSONArray("cargoUnits")),
+                    isConvoyDelivery = o.optBoolean("isConvoyDelivery", false),
                     alive = o.getBoolean("alive"),
                 ),
             )

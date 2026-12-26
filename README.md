@@ -1,6 +1,6 @@
 # Flood Food
 
-**Current Version:** `Build 1.0.22` (`versionName = "1.0.22"`, `versionCode = 1022`)
+**Current Version:** `Build 1.0.23` (`versionName = "1.0.23"`, `versionCode = 1023`)
 
 Flood Food is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 

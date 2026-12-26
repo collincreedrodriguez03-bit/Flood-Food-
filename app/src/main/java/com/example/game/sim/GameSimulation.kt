@@ -1893,22 +1893,65 @@ class GameSimulation(
         return true
     }
 
-    /** Bug 27 / Build 1.0.17: Honest cargo summary from local UNSC transport at destination only (no fallbacks). */
+    private fun formatCargoManifest(units: List<SimEntity>): String {
+        if (units.isEmpty()) return "Empty bay"
+        val names = units.groupBy { it.displayName }.entries.joinToString(", ") { (k, v) ->
+            if (v.size > 1) "${v.size}× $k" else k
+        }
+        return "Embarked (${units.size}): $names"
+    }
+
+    private fun deliverCargoToLocation(loc: StrategicLocation, cargo: List<SimEntity>) {
+        if (cargo.isEmpty()) return
+        val dropFn: () -> Unit = {
+            val dropBaseX = hqPos.first - 68f
+            val dropBaseY = hqPos.second - 96f
+            cargo.forEachIndexed { idx, u ->
+                val dx = dropBaseX + (idx % 3) * 38f
+                val dy = dropBaseY - (idx / 3) * 38f
+                val cx = ArenaMath.clampAxis(dx, worldWidth, u.radius + 16f)
+                val cy = ArenaMath.clampAxis(dy, worldHeight, u.radius + 16f)
+                entities.add(
+                    u.copy(
+                        x = cx,
+                        y = cy,
+                        alive = true,
+                        selected = false,
+                        orderType = OrderType.IDLE,
+                        targetEntityId = null,
+                        escortTargetId = null,
+                        assignedBuildingId = null,
+                    ),
+                )
+            }
+            if (loc.id == activeLocationId) {
+                bursts.add(BurstEffect(dropBaseX, dropBaseY, 64f, 0xFF7BE8F8L, 0.5f, 0.5f))
+                logEvent("CONVOY", "Delivered ${cargo.size} unit(s) to ${loc.name}: ${formatCargoManifest(cargo)}")
+            }
+        }
+        if (loc.id == activeLocationId) {
+            dropFn()
+            syncActiveLocationStats()
+        } else {
+            val targetState = sectorStates.getOrPut(loc.id) { createInitialColonySectorState(loc) }
+            runInSectorState(targetState, suppressLogs = true, background = true) {
+                dropFn()
+            }
+            loc.passiveCivilians = targetState.entities.count { it.alive && it.kind == EntityKind.CIVILIAN }
+        }
+    }
+
+    /** Bug 27 / Build 1.0.17 / 1.0.23: Honest cargo summary from local UNSC transport at destination only (preferring loaded bay, no remote fallbacks). */
     fun actualFleetCargoSummaryAt(locationId: String): String {
         val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return "No transport at destination"
-        val localTransport = spaceActors.firstOrNull {
+        val localTransports = spaceActors.filter {
             it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
                 it.kind == SpaceActorKind.UNSC_TRANSPORT &&
                 WrapMath.distance(it.x, it.y, dest.x, dest.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
-        } ?: return "No transport at destination"
-        val embarked = localTransport.cargoUnits
-        if (embarked.isNotEmpty()) {
-            val names = embarked.groupBy { it.displayName }.entries.joinToString(", ") { (k, v) ->
-                if (v.size > 1) "${v.size}× $k" else k
-            }
-            return "Embarked (${embarked.size}): $names"
         }
-        return "Empty bay"
+        if (localTransports.isEmpty()) return "No transport at destination"
+        val chosen = localTransports.firstOrNull { it.cargoUnits.isNotEmpty() } ?: localTransports.first()
+        return formatCargoManifest(chosen.cargoUnits)
     }
 
     fun travelToLocation(locationId: String, requireFleetAtDest: Boolean = false): Boolean {
@@ -2046,41 +2089,34 @@ class GameSimulation(
         if (origin.id == target.id) {
             return FleetActionResult(false, "CONVOY REQUIRES ANOTHER WORLD")
         }
+        val transportsAtOrigin = spaceActors.filter {
+            it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
+                it.kind == SpaceActorKind.UNSC_TRANSPORT &&
+                WrapMath.distance(it.x, it.y, origin.x, origin.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
+        }
+        if (transportsAtOrigin.isEmpty()) {
+            return FleetActionResult(false, "NO TRANSPORT AT ${origin.name.uppercase()} — NO CHARGE")
+        }
+        val carrier = transportsAtOrigin.firstOrNull { it.cargoUnits.isNotEmpty() }
+            ?: return FleetActionResult(false, "CONVOY BLOCKED: EMPTY BAY — EMBARK CARGO FIRST (NO CHARGE)")
         val supCost = PlaceholderTuning.CONVOY_SUPPLY_COST
         val crCost = PlaceholderTuning.CONVOY_CREDIT_COST
         if (supply < supCost || credits < crCost) {
-            return FleetActionResult(false, "NEED ${supCost.toInt()} SUP / ${crCost.toInt()} CR [PH]")
+            return FleetActionResult(false, "NEED ${supCost.toInt()} SUP / ${crCost.toInt()} CR [PH] — NO CHARGE")
         }
         supply -= supCost
         credits -= crCost
-        val shipSprite = fleetSpriteIds.firstOrNull { it == UnitSpriteId.PHOENIX } ?: UnitSpriteId.CIV_FREIGHTER
-        val manifest = "Paid shipment (${supCost.toInt()}S/${crCost.toInt()}C [PH])"
-        spaceActors.add(
-            SpaceActor(
-                id = nextSpaceActorId++,
-                kind = SpaceActorKind.UNSC_TRANSPORT,
-                faction = Faction.UNSC,
-                label = "Convoy -> ${target.name}",
-                x = origin.x,
-                y = origin.y,
-                originId = origin.id,
-                targetId = target.id,
-                progress = 0f,
-                spriteId = shipSprite,
-                cargoSummary = manifest,
-                hp = 260f,
-                maxHp = 260f,
-                damage = 18f,
-                attackRange = 155f,
-                orderType = SpaceOrderType.DOCK,
-                targetLocationId = target.id,
-                targetX = target.x,
-                targetY = target.y,
-                speed = 98f,
-            ),
-        )
-        addSpaceAlert(target.id, "Convoy dispatched to ${target.name} (-${supCost.toInt()}S/-${crCost.toInt()}C [PH])", isFlood = false)
-        return FleetActionResult(true, "CONVOY SENT (-${supCost.toInt()}S/-${crCost.toInt()}C [PH])")
+        val manifest = formatCargoManifest(carrier.cargoUnits)
+        carrier.isConvoyDelivery = true
+        carrier.cargoSummary = manifest
+        carrier.orderType = SpaceOrderType.DOCK
+        carrier.targetActorId = null
+        carrier.escortTargetId = null
+        carrier.targetLocationId = target.id
+        carrier.targetX = target.x
+        carrier.targetY = target.y
+        addSpaceAlert(target.id, "Convoy dispatched to ${target.name}: $manifest (-${supCost.toInt()}S/-${crCost.toInt()}C [PH])", isFlood = false)
+        return FleetActionResult(true, "CONVOY SENT: $manifest (-${supCost.toInt()}S/-${crCost.toInt()}C [PH])")
     }
 
     fun sendTransportConvoy(targetLocationId: String): Boolean =
@@ -2418,7 +2454,22 @@ class GameSimulation(
 
     private fun resolveSpaceArrival(actor: SpaceActor, t: StrategicLocation, finished: MutableList<SpaceActor>) {
         if (actor.isPersistentShip) {
-            if (actor.faction == Faction.UNSC &&
+            if (actor.isConvoyDelivery &&
+                actor.faction == Faction.UNSC &&
+                actor.kind == SpaceActorKind.UNSC_TRANSPORT
+            ) {
+                val delivered = actor.cargoUnits.toList()
+                val manifest = formatCargoManifest(delivered)
+                actor.cargoUnits = emptyList()
+                actor.cargoSummary = "Empty bay"
+                actor.isConvoyDelivery = false
+                if (delivered.isNotEmpty()) {
+                    deliverCargoToLocation(t, delivered)
+                    addSpaceAlert(t.id, "Convoy delivered to ${t.name}: $manifest", isFlood = false)
+                } else {
+                    addSpaceAlert(t.id, "Convoy arrived at ${t.name} with empty bay", isFlood = false)
+                }
+            } else if (actor.faction == Faction.UNSC &&
                 (actor.kind == SpaceActorKind.UNSC_ESCORT || actor.kind == SpaceActorKind.UNSC_TRANSPORT) &&
                 actor.orderType == SpaceOrderType.ATTACK &&
                 (t.floodBodies > 0 || t.floodNests > 0)
@@ -2443,7 +2494,8 @@ class GameSimulation(
                 SpaceActorKind.FLOOD_INFECTED_SHIP -> 35
                 else -> 25
             }
-            // Build 1.0.22: Persist real Flood entities, nest, corruption, Mass, and pod infestation % on active OR remote sector!
+            // Build 1.0.23: Persist real Flood entities, nest, corruption, and pod infestation % on active OR remote sector.
+            // LOCKED: Pod impact grants ZERO Flood Mass — Mass comes ONLY from eating and successful attacks.
             if (t.id == activeLocationId) {
                 var n = entities.firstOrNull { it.isFloodNest }
                 if (n == null) {
@@ -2457,9 +2509,6 @@ class GameSimulation(
                 spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 45f, n.y + 45f)
                 spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 25f, n.y + 65f)
                 spacePodInfestationPct = (spacePodInfestationPct + infGain).coerceIn(0, 100)
-                floodMass += infGain
-                totalMassEarned += infGain
-                updateFloodStageFromMass()
                 t.floodDiscovered = true
                 syncActiveLocationStats()
             } else {
@@ -2476,9 +2525,6 @@ class GameSimulation(
                     spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 45f, n.y + 45f)
                     spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 25f, n.y + 65f)
                     spacePodInfestationPct = (spacePodInfestationPct + infGain).coerceIn(0, 100)
-                    floodMass += infGain
-                    totalMassEarned += infGain
-                    updateFloodStageFromMass()
                 }
                 t.floodBodies = targetState.entities.count { it.isFloodBody }
                 t.floodNests = targetState.entities.count { it.isFloodNest }
@@ -2492,13 +2538,14 @@ class GameSimulation(
                 t.owner = if (t.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
             }
             t.hasAlert = true
-            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Flood Planet! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest"
+            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Flood Planet! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest (0 Mass)"
             addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
         } else if (actor.kind == SpaceActorKind.CIVILIAN_CONVOY) {
             // Build 1.0.22: Paid convoy arrival grants NO free Supply/Credits!
             addSpaceAlert(t.id, "Civilian Convoy arrived at ${t.name} (paid shipment delivered — no free bonus)", isFlood = false)
         } else if (actor.kind == SpaceActorKind.UNSC_TRANSPORT) {
-            // Build 1.0.22: Paid convoy arrival grants NO free base, owner, defense HP, Hornet, Supply, or Credits!
+            // Build 1.0.23: Non-persistent transport grants NO free base, owner, defense HP, Hornet, Supply, or Credits!
+            actor.isConvoyDelivery = false
             addSpaceAlert(t.id, "Convoy arrived at ${t.name} (no free base, owner, defense HP, or ship)", isFlood = false)
         } else if (actor.faction == Faction.UNSC && actor.kind == SpaceActorKind.UNSC_ESCORT) {
             applyOrbitalBombardmentToLocation(actor, t)
@@ -3051,14 +3098,18 @@ class GameSimulation(
         tickCivilianSpawn(dt)
         syncActiveLocationStats()
 
-        // Bug 41: Run Ring's real autonomous Flood & passive outpost ecosystem in the background while player is elsewhere
+        // Bug 41 / Build 1.0.23: Run Ring's real autonomous Flood & passive outpost ecosystem in the background,
+        // and sync stats even when Ring is cleared if stale pod infestation % remains.
         if (activeLocationId != SpaceCatalog.ID_RING) {
             val ringState = sectorStates[SpaceCatalog.ID_RING]
             val ringLoc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING }
-            if (ringState != null && ringLoc != null && ringState.entities.any { it.isFloodBody || it.isFloodNest }) {
-                runInSectorState(ringState, suppressLogs = !ringLoc.floodDiscovered, background = true) {
-                    tickEntitiesPass(dt)
-                    entities.removeAll { !it.alive }
+            val hasRingFlood = ringState != null && ringState.entities.any { it.isFloodBody || it.isFloodNest }
+            if (ringState != null && ringLoc != null && (hasRingFlood || ringState.spacePodInfestationPct > 0)) {
+                if (hasRingFlood) {
+                    runInSectorState(ringState, suppressLogs = !ringLoc.floodDiscovered, background = true) {
+                        tickEntitiesPass(dt)
+                        entities.removeAll { !it.alive }
+                    }
                 }
                 syncRingLocationStats()
             }
@@ -3967,6 +4018,9 @@ class GameSimulation(
         val loc = strategicLocations.firstOrNull { it.id == activeLocationId } ?: return
         val localBodies = entities.count { it.isFloodBody }
         val localNests = entities.count { it.isFloodNest }
+        if (localBodies == 0 && localNests == 0) {
+            spacePodInfestationPct = 0
+        }
         loc.floodBodies = localBodies
         loc.floodNests = localNests
         loc.passiveCivilians = entities.count { it.alive && it.kind == EntityKind.CIVILIAN }
@@ -3992,6 +4046,9 @@ class GameSimulation(
         val loc = strategicLocations.firstOrNull { it.id == SpaceCatalog.ID_RING } ?: return
         val localBodies = ringState.entities.count { it.isFloodBody }
         val localNests = ringState.entities.count { it.isFloodNest }
+        if (localBodies == 0 && localNests == 0) {
+            ringState.spacePodInfestationPct = 0
+        }
         loc.floodBodies = localBodies
         loc.floodNests = localNests
         loc.passiveCivilians = ringState.entities.count { it.alive && it.kind == EntityKind.CIVILIAN }
@@ -4090,7 +4147,8 @@ class GameSimulation(
             .filter { it.alive && (it.kind == EntityKind.PASSIVE_BUILDING || it.kind == EntityKind.PASSIVE_VEHICLE) }
             .sumOf { if (it.isInfestedConversion) 1.0 else it.infestationProgress.toDouble() }
         val assetInfestPct = (((infestationProgressSum + consumedPassiveAssets) / totalInitialPassives.coerceAtLeast(1)) * 100.0).toInt().coerceIn(0, 100)
-        val infestPct = maxOf(assetInfestPct, spacePodInfestationPct).coerceIn(0, 100)
+        val effectivePodPct = if (floodBodies == 0 && floodNests == 0) 0 else spacePodInfestationPct
+        val infestPct = maxOf(assetInfestPct, effectivePodPct).coerceIn(0, 100)
         val rebuild = hasRebuildPath()
 
         val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
@@ -4232,8 +4290,8 @@ class GameSimulation(
             primarySpace.kind == SpaceActorKind.UNSC_TRANSPORT &&
             primarySpace.isPersistentShip &&
             (primarySpace.spriteId == UnitSpriteId.PELICAN || primarySpace.cargoUnits.isNotEmpty())
-        val selectedLandBlockedReason = if (primaryIsTransport && activeLoc != null) {
-            val d = WrapMath.distance(primarySpace!!.x, primarySpace.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+        val selectedLandBlockedReason = if (primarySpace != null && primaryIsTransport && activeLoc != null) {
+            val d = WrapMath.distance(primarySpace.x, primarySpace.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
             if (d > PlaceholderTuning.FLEET_ARRIVAL_RADIUS) {
                 "TRANSPORT TOO FAR FROM ${activeLoc.name.uppercase()} (${d.toInt()}u > ${PlaceholderTuning.FLEET_ARRIVAL_RADIUS.toInt()}u)"
             } else null

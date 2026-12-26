@@ -111,7 +111,7 @@ data class SpaceActor(
     var progress: Float = 0f, // 0..1 travel along wrapped path
     val spriteId: UnitSpriteId? = null,
     val strikePower: Int = 1,
-    val cargoSummary: String? = null,
+    var cargoSummary: String? = null,
     var selected: Boolean = false,
     // Real Space Combat stats [PLACEHOLDER]
     var hp: Float = 160f,
@@ -140,6 +140,8 @@ data class SpaceActor(
     var detectedByPlayer: Boolean = (faction != Faction.FLOOD),
     // Bug 44: real surface units carried into orbit by a Pelican/transport
     var cargoUnits: List<SimEntity> = emptyList(),
+    // Build 1.0.23: marks a real persistent transport dispatched as a paid convoy to deliver cargoUnits on arrival
+    var isConvoyDelivery: Boolean = false,
 )
 
 data class SpaceTracerEffect(
