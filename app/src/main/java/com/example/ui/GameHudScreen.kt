@@ -267,7 +267,7 @@ fun GameHudScreen(
 
                     Column(modifier = Modifier.padding(end = 10.dp)) {
                         Text(
-                            text = "Flood Food",
+                            text = "Void Hunger",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -535,7 +535,7 @@ fun GameHudScreen(
                                         snap.spaceState.actors.any { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } ->
                                             "Intercept incoming pods & defend city."
                                         onFloodHeldOrRingThreat ->
-                                            "Scout, defend fleet, and attack Flood nests & bodies."
+                                            "Scout, defend fleet, and attack Hunger nests & bodies."
                                         snap.floodNests > 0 && snap.playerBuildings < 4 ->
                                             "Build base, claim colony & staff Mines."
                                         snap.floodNests > 0 && snap.unscArmyCount < 6 ->
@@ -543,8 +543,8 @@ fun GameHudScreen(
                                         snap.floodNests > 0 ->
                                             "Defend city & assault Nest."
                                         snap.totalGlobalFloodNests > 0 ->
-                                            "Switch to SPACE — intercept pods / assault Ring."
-                                        else -> "Clear all Flood bodies & nests."
+                                            "Switch to SPACE — intercept pods / assault The Hunger Ring."
+                                        else -> "Clear all Hunger bodies & nests."
                                     }
                                     Text(
                                         text = pacingObjective,
@@ -660,7 +660,7 @@ fun GameHudScreen(
                                 Icon(Icons.Filled.Public, contentDescription = "Jump to Passive Colony", tint = PassiveBlue)
                             }
                             IconButton(onClick = onJumpNest, modifier = Modifier.testTag("cmd_jump_nest")) {
-                                Icon(Icons.Filled.MyLocation, contentDescription = "Jump to Flood Nest", tint = FloodToxic)
+                                Icon(Icons.Filled.MyLocation, contentDescription = "Jump to Hunger Nest", tint = FloodToxic)
                             }
                         }
                     }
@@ -1057,7 +1057,7 @@ fun GameHudScreen(
                     ) {
                         Text(if (isWin) "VICTORY" else "DEFEAT", style = MaterialTheme.typography.headlineSmall, color = accent)
                         Text(
-                            if (isWin) "LOCKED WIN: ALL Flood bodies AND nests/locations destroyed."
+                            if (isWin) "LOCKED WIN: ALL Hunger bodies AND nests/locations destroyed."
                             else "PROPOSED LOSE: No HQ/location or rebuild path left.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1070,9 +1070,9 @@ fun GameHudScreen(
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            EndStatRow("Global Flood Bodies", "${snap.totalGlobalFloodBodies}", if (snap.totalGlobalFloodBodies == 0) UnscOliveBright else FloodToxic)
-                            EndStatRow("Global Flood Nests", "${snap.totalGlobalFloodNests}", if (snap.totalGlobalFloodNests == 0) UnscOliveBright else FloodToxic)
-                            EndStatRow("Flood Stage", snap.effectiveFloodStage.label, AlertAmber)
+                            EndStatRow("Global Hunger Bodies", "${snap.totalGlobalFloodBodies}", if (snap.totalGlobalFloodBodies == 0) UnscOliveBright else FloodToxic)
+                            EndStatRow("Global Hunger Nests", "${snap.totalGlobalFloodNests}", if (snap.totalGlobalFloodNests == 0) UnscOliveBright else FloodToxic)
+                            EndStatRow("Hunger Stage", snap.effectiveFloodStage.label, AlertAmber)
                             EndStatRow("Waves (Event Only)", "${snap.wavesLaunched}", AlertAmber)
                             EndStatRow("Infested Conversions", "${snap.infestedEntities}", FloodToxic)
                         }
@@ -1188,15 +1188,15 @@ private fun InfestationHelpDialog(
                 }
                 if (snapshot.floodDiscovered) {
                     EndStatRow("Active Threat Stage", snapshot.effectiveFloodStage.label, AlertAmber)
-                    EndStatRow("Flood Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
+                    EndStatRow("Hunger Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
                     EndStatRow("Stage Third (Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
                 } else {
                     EndStatRow("Active Threat Stage", "Unscanned", MaterialTheme.colorScheme.onSurfaceVariant)
-                    EndStatRow("Flood Mass (next wave)", "Masked (unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
+                    EndStatRow("Hunger Mass (next wave)", "Masked (unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
                     EndStatRow("Stage Third (Global %)", "? (Unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    text = "• Global % averages all 4 worlds.\n• Local % counts converted assets in the active sector only.\n• Flood Mass grows ONLY from consumption & successful attacks — never from time.",
+                    text = "• Global % averages all 4 worlds.\n• Local % counts converted assets in the active sector only.\n• Hunger Mass grows ONLY from consumption & successful attacks — never from time.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

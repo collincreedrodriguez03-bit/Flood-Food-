@@ -639,7 +639,7 @@ class GameSimulation(
             }
             if (ArenaMath.distance(x, y, other.x, other.y) < minDist) {
                 return if (other.kind == EntityKind.FLOOD_NEST) {
-                    BuildPlacementCheck(false, "Too close to Flood Nest")
+                    BuildPlacementCheck(false, "Too close to Hunger Nest")
                 } else {
                     BuildPlacementCheck(false, "Blocked by ${other.displayName}")
                 }
@@ -1361,7 +1361,7 @@ class GameSimulation(
         podLaunchMass += amount
         totalMassEarned += amount
         updateFloodStageFromMass()
-        logEvent(reasonTag, "+$amount Flood Mass (wave $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD}, hosts $consumedHostCount)", isFlood = true)
+        logEvent(reasonTag, "+$amount Hunger Mass (wave $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD}, hosts $consumedHostCount)", isFlood = true)
         while (floodMass >= PlaceholderTuning.WAVE_MASS_THRESHOLD) {
             val nest = entities.firstOrNull { it.isFloodNest } ?: break
             floodMass -= PlaceholderTuning.WAVE_MASS_THRESHOLD
@@ -1392,7 +1392,7 @@ class GameSimulation(
         }
         if (next != floodStage) {
             floodStage = next
-            logEvent("STAGE", "Flood evolved to ${next.label.uppercase()} (Mass: $totalMassEarned, hosts: $consumedHostCount)", isFlood = true, isAlert = true)
+            logEvent("STAGE", "The Hunger evolved to ${next.label.uppercase()} (Mass: $totalMassEarned, hosts: $consumedHostCount)", isFlood = true, isAlert = true)
         }
     }
 
@@ -1466,7 +1466,7 @@ class GameSimulation(
             id = nextSpaceActorId++,
             kind = SpaceActorKind.UNSC_TRANSPORT,
             faction = Faction.UNSC,
-            label = "UNSC Transport",
+            label = "CDF Transport",
             x = WrapMath.wrap(jungle.x - 95f, SpaceCatalog.SPACE_WIDTH),
             y = WrapMath.wrap(jungle.y - 55f, SpaceCatalog.SPACE_HEIGHT),
             originId = jungle.id,
@@ -1493,7 +1493,7 @@ class GameSimulation(
             id = nextSpaceActorId++,
             kind = SpaceActorKind.UNSC_ESCORT,
             faction = Faction.UNSC,
-            label = "UNSC Escort",
+            label = "CDF Escort",
             x = WrapMath.wrap(jungle.x - 30f, SpaceCatalog.SPACE_WIDTH),
             y = WrapMath.wrap(jungle.y - 105f, SpaceCatalog.SPACE_HEIGHT),
             originId = jungle.id,
@@ -1528,7 +1528,7 @@ class GameSimulation(
                         id = nextSpaceActorId++,
                         kind = SpaceActorKind.FLOOD_POD,
                         faction = Faction.FLOOD,
-                        label = "Ring Spore Pod ${idx + 1}",
+                        label = "Hunger Ring Spore Pod ${idx + 1}",
                         x = ax,
                         y = ay,
                         originId = ring.id,
@@ -1969,7 +1969,7 @@ class GameSimulation(
 
         // Bug 41: Scouting / landing at Ring discovers the hidden Flood outbreak!
         if (dest.isRingHiddenSource && !dest.floodDiscovered) {
-            discoverRingFlood("UNSC scouted ${dest.name} — Flood outbreak discovered!")
+            discoverRingFlood("CDF scouted ${dest.name} — Hunger outbreak discovered!")
         }
 
         syncActiveLocationStats()
@@ -2002,7 +2002,7 @@ class GameSimulation(
         if (ring.floodDiscovered) return
         ring.floodDiscovered = true
         ring.hasAlert = true
-        ring.alertText = "Flood outbreak discovered on Ring!"
+        ring.alertText = "Hunger outbreak discovered on The Hunger Ring!"
         ring.owner = if (ring.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
         // Reveal patrolling Flood pods orbiting Ring
         spaceActors.filter { it.faction == Faction.FLOOD && it.originId == ring.id }.forEach {
@@ -2138,7 +2138,7 @@ class GameSimulation(
         val target = strategicLocations.firstOrNull { it.id == targetLocationId }
             ?: return FleetActionResult(false, "UNKNOWN TARGET WORLD")
         if (target.id == activeLocationId && target.floodBodies == 0 && target.floodNests == 0) {
-            return FleetActionResult(false, "NO FLOOD TARGETS ON ${target.name.uppercase()}")
+            return FleetActionResult(false, "NO HUNGER TARGETS ON ${target.name.uppercase()}")
         }
         // Build 1.0.22: Dispatch an EXISTING real alive fleet ship — NEVER spawn a free ship!
         val ship = aliveShips.firstOrNull { it.kind == SpaceActorKind.UNSC_ESCORT } ?: aliveShips.first()
@@ -2337,7 +2337,7 @@ class GameSimulation(
                 WrapMath.distance(it.x, it.y, ring.x, ring.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_VISION_RANGE
             }
             if (scouted) {
-                discoverRingFlood("Fleet sensors detected Flood outbreak on ${ring.name}!")
+                discoverRingFlood("Fleet sensors detected Hunger outbreak on ${ring.name}!")
             }
         }
 
@@ -2372,7 +2372,7 @@ class GameSimulation(
         if (t.id == activeLocationId) {
             val targets = entities.filter { it.isFloodBody || it.isFloodNest }.take(2)
             if (targets.isEmpty()) {
-                addSpaceAlert(t.id, "${actor.label}: no Flood targets remaining on ${t.name}", isFlood = false)
+                addSpaceAlert(t.id, "${actor.label}: no Hunger targets remaining on ${t.name}", isFlood = false)
                 return
             }
             spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
@@ -2393,7 +2393,7 @@ class GameSimulation(
                 spacePodInfestationPct = (spacePodInfestationPct - 25).coerceAtLeast(0)
             }
             syncActiveLocationStats()
-            logEvent("ORBITAL", "${actor.label} hit ${targets.size} Flood ($kills destroyed) on ${t.name}!", isAlert = true)
+            logEvent("ORBITAL", "${actor.label} hit ${targets.size} Hunger ($kills destroyed) on ${t.name}!", isAlert = true)
             addSpaceAlert(t.id, "Orbital bombardment on ${t.name}: ${targets.size} hit, $kills destroyed", isFlood = false)
             return
         }
@@ -2403,7 +2403,7 @@ class GameSimulation(
             t.floodBodies = 0
             t.floodNests = 0
             t.infestationPercent = 0
-            addSpaceAlert(t.id, "${actor.label}: no Flood targets remaining on ${t.name}", isFlood = false)
+            addSpaceAlert(t.id, "${actor.label}: no Hunger targets remaining on ${t.name}", isFlood = false)
             return
         }
         spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
@@ -2504,7 +2504,7 @@ class GameSimulation(
                     n = spawnFloodNest(lx, ly)
                     nestPos = lx to ly
                     corruptionPatches.add(CorruptionPatch(lx, ly, 240f, 0.85f, 900 + nextEntityId))
-                    logEvent("BREACH", "${actor.kind.label} established a Flood Nest on ${t.name}!", isFlood = true, isAlert = true)
+                    logEvent("BREACH", "${actor.kind.label} established a Hunger Nest on ${t.name}!", isFlood = true, isAlert = true)
                 }
                 spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 45f, n.y + 45f)
                 spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 25f, n.y + 65f)
@@ -2538,7 +2538,7 @@ class GameSimulation(
                 t.owner = if (t.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
             }
             t.hasAlert = true
-            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Flood Planet! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest (0 Mass)"
+            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Hunger World! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest (0 Mass)"
             addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
         } else if (actor.kind == SpaceActorKind.CIVILIAN_CONVOY) {
             // Build 1.0.22: Paid convoy arrival grants NO free Supply/Credits!
@@ -2842,7 +2842,7 @@ class GameSimulation(
 
     fun orderSelectedEmbark(transportId: Int? = null): String {
         val transport = findTransport(transportId)
-            ?: return "NO PELICAN TRANSPORT ON PLANET"
+            ?: return "NO DROPSHIP TRANSPORT ON PLANET"
         val cap = transport.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
         val remainingBefore = (cap - transport.cargoUsedSlots).coerceAtLeast(0)
         if (remainingBefore <= 0) {
@@ -2943,7 +2943,7 @@ class GameSimulation(
         val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId } ?: return false
         val cargoSnapshot = transport.embarkedCargo.toList()
         val cargoSummaryText = if (cargoSnapshot.isEmpty()) {
-            "Empty Pelican"
+            "Empty Dropship"
         } else {
             "${cargoSnapshot.size} unit(s): " + cargoSnapshot.joinToString(", ") { it.displayName }
         }
@@ -2953,7 +2953,7 @@ class GameSimulation(
             id = nextSpaceActorId++,
             kind = SpaceActorKind.UNSC_TRANSPORT,
             faction = Faction.UNSC,
-            label = "Pelican (${cargoSnapshot.size})",
+            label = "Dropship (${cargoSnapshot.size})",
             x = orbitX,
             y = orbitY,
             originId = activeLoc.id,
@@ -3012,7 +3012,7 @@ class GameSimulation(
         }
 
         val spec = UnitCatalog.specFor(UnitSpriteId.PELICAN)
-            ?: return FleetActionResult(false, "PELICAN SPEC UNAVAILABLE")
+            ?: return FleetActionResult(false, "DROPSHIP SPEC UNAVAILABLE")
         val dropX = ArenaMath.clampAxis(hqPos.first - 68f, worldWidth, 40f)
         val dropY = ArenaMath.clampAxis(hqPos.second - 96f, worldHeight, 40f)
         val landed = spawnCombatUnit(spec, dropX, dropY, selected = true)
@@ -3029,9 +3029,9 @@ class GameSimulation(
         spaceActors.removeAll { it.id == candidate.id }
         syncPlayerFleetFromActors()
         bursts.add(BurstEffect(dropX, dropY, 44f, 0xFF7BE8F8L, 0.45f, 0.45f))
-        logEvent("LAND", "Pelican landed with ${landed.embarkedCargo.size} unit(s) onboard!", isAlert = true)
-        addSpaceAlert(activeLocationId, "Pelican landed on ${activeLoc.name}", isFlood = false)
-        return FleetActionResult(true, "PELICAN LANDED NEAR HQ")
+        logEvent("LAND", "Dropship landed with ${landed.embarkedCargo.size} unit(s) onboard!", isAlert = true)
+        addSpaceAlert(activeLocationId, "Dropship landed on ${activeLoc.name}", isFlood = false)
+        return FleetActionResult(true, "DROPSHIP LANDED NEAR HQ")
     }
 
     fun landSpaceTransport(spaceActorId: Int? = null): Boolean =
@@ -3523,8 +3523,8 @@ class GameSimulation(
                     cityHelpAlertActive = true
                     if (cityHelpAlertCooldownSec <= 0f) {
                         cityHelpAlertCooldownSec = PlaceholderTuning.MILITIA_HELP_COOLDOWN_SEC
-                        logEvent("HELP", "Passive colony militia under Flood attack — requesting UNSC help!", isFlood = true, isAlert = true)
-                        addSpaceAlert(activeLocationId, "Colony distress call: Flood attacking civilians!", isFlood = true)
+                        logEvent("HELP", "Passive colony militia under Hunger attack — requesting CDF help!", isFlood = true, isAlert = true)
+                        addSpaceAlert(activeLocationId, "Colony distress call: The Hunger attacking civilians!", isFlood = true)
                     }
                 }
                 val dist = ArenaMath.distance(e.x, e.y, threat.x, threat.y)
@@ -3788,7 +3788,7 @@ class GameSimulation(
                 )
             }
             e.alive = false
-            logEvent("BURST", "Carrier burst into 2 Infection Forms", isFlood = true)
+            logEvent("BURST", "Spore Carrier burst into 2 Parasite Pods", isFlood = true)
             return
         }
 
@@ -3829,7 +3829,7 @@ class GameSimulation(
         entity.hp = newMaxHp * hpRatio
         entity.shapeShiftCooldown = 4.5f
         bursts.add(BurstEffect(entity.x, entity.y, 28f, 0xFF9B4B8AL, 0.35f, 0.35f))
-        logEvent("MORPH", "Pure Form shifted -> ${targetForm.displayName}", isFlood = true)
+        logEvent("MORPH", "Evolved Form shifted -> ${targetForm.displayName}", isFlood = true)
     }
 
     private fun applyFloodDamageAndEvents(attacker: SimEntity, target: SimEntity, damage: Float) {
@@ -3854,7 +3854,7 @@ class GameSimulation(
             }
             if (target.kind == EntityKind.CIVILIAN || target.kind == EntityKind.MARINE_SQUAD || target.kind == EntityKind.UNSC_COMBAT_UNIT) {
                 spawnFloodUnit(EntityKind.FLOOD_COMBAT, target.x, target.y)
-                logEvent("CONVERT", "${target.displayName} converted into Combat Form!", isFlood = true, isAlert = true)
+                logEvent("CONVERT", "${target.displayName} converted into Infected Host!", isFlood = true, isAlert = true)
             }
             if (target.kind == EntityKind.PASSIVE_BUILDING || target.kind == EntityKind.PASSIVE_VEHICLE ||
                 (target.kind == EntityKind.CIVILIAN && target.faction == Faction.PASSIVE)
@@ -3902,7 +3902,7 @@ class GameSimulation(
             target.alive = false
             bursts.add(BurstEffect(target.x, target.y, target.radius + 14f, 0xFFF2B63DL, 0.38f, 0.38f))
             if (target.kind == EntityKind.FLOOD_NEST) {
-                logEvent("DESTROY", "Biomass Nest destroyed! Clear remaining Flood bodies to win.", isAlert = true)
+                logEvent("DESTROY", "Biomass Nest destroyed! Clear remaining Hunger bodies to win.", isAlert = true)
             } else {
                 logEvent("KILL", "Destroyed ${target.displayName}")
             }
@@ -4078,7 +4078,7 @@ class GameSimulation(
 
         if (totalBodies <= 0 && totalNests <= 0 && spaceFlood <= 0) {
             phase = GamePhase.VICTORY
-            logEvent("VICTORY", "ALL Flood surface bodies, nests, AND Space Flood destroyed!", isAlert = true)
+            logEvent("VICTORY", "ALL Hunger surface bodies, nests, AND Space Hunger destroyed!", isAlert = true)
         } else if (!rebuild) {
             phase = GamePhase.DEFEAT
             logEvent("DEFEAT", "No HQ/location or rebuild path remains (PROPOSED rule).", isFlood = true, isAlert = true)
@@ -4247,13 +4247,13 @@ class GameSimulation(
             )
         val objectiveAlert = when {
             !anyFloodDiscovered -> "Build base, protect civilians, scout space."
-            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging Flood!"
-            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Flood pod!"
-            onFloodHeldOrRingThreat -> "Scout, defend, and attack Flood nests & bodies on Ring."
+            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging The Hunger!"
+            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Hunger pod!"
+            onFloodHeldOrRingThreat -> "Scout, defend, and attack Hunger nests & bodies on The Hunger Ring."
             infested > 0 -> "Defend city — ${effectiveStage.label} spreading ($infested infested)"
-            floodNests > 0 -> "${effectiveStage.label} nest active — do NOT send lone Marines"
-            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "${effectiveStage.label} on Ring — intercept pods / assault Ring!"
-            else -> "Clear remaining Flood bodies & nests."
+            floodNests > 0 -> "${effectiveStage.label} nest active — do NOT send lone Rifle Squads"
+            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "${effectiveStage.label} on The Hunger Ring — intercept pods / assault The Hunger Ring!"
+            else -> "Clear remaining Hunger bodies & nests."
         }
 
         entities.firstOrNull { it.isFloodNest }?.let { nestPos = it.x to it.y }

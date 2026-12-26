@@ -111,7 +111,7 @@ enum class BuildingType(
         maxHp = 220f,
         radius = 18f,
         gridFootprint = 22f,
-        description = "Defense gun vs Flood",
+        description = "Defense gun vs Hunger",
     ),
     WALL(
         displayName = "Wall",
@@ -123,7 +123,7 @@ enum class BuildingType(
         maxHp = 340f,
         radius = 16f,
         gridFootprint = 18f,
-        description = "Blocks Flood advance",
+        description = "Blocks Hunger advance",
     ),
 }
 
@@ -161,29 +161,29 @@ object UnitCatalog {
 
     val BARRACKS_UNITS = listOf(
         ProducibleUnitSpec(
-            UnitSpriteId.MARINE_SQUAD, "Marines", BuildingType.BARRACKS,
+            UnitSpriteId.MARINE_SQUAD, "Rifle Squad", BuildingType.BARRACKS,
             supplyCost = 36, creditCost = 0, buildTimeSec = 7.5f,
             maxHp = 135f, speed = 92f, range = 175f, damage = 20f, fireInterval = 0.5f, radius = 18f,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.HELLBRINGER_SQUAD, "Hellbringer", BuildingType.BARRACKS,
+            UnitSpriteId.HELLBRINGER_SQUAD, "Flame Squad", BuildingType.BARRACKS,
             supplyCost = 52, creditCost = 14, buildTimeSec = 9.0f,
             maxHp = 145f, speed = 84f, range = 120f, damage = 32f, fireInterval = 0.45f, radius = 18f,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.ODST_SQUAD, "ODST", BuildingType.BARRACKS,
+            UnitSpriteId.ODST_SQUAD, "Drop Troopers", BuildingType.BARRACKS,
             supplyCost = 68, creditCost = 24, buildTimeSec = 10.5f,
             maxHp = 170f, speed = 102f, range = 195f, damage = 28f, fireInterval = 0.42f, radius = 18f,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.SPARTAN_II, "Spartan-II", BuildingType.BARRACKS,
+            UnitSpriteId.SPARTAN_II, "Armored Trooper", BuildingType.BARRACKS,
             supplyCost = 210, creditCost = 130, buildTimeSec = 22.0f,
             maxHp = 340f, speed = 108f, range = 205f, damage = 44f, fireInterval = 0.46f, radius = 19f,
             maxAllowed = 2,
             labelTag = "PH CAP 2",
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.CYCLOPS, "Cyclops", BuildingType.BARRACKS,
+            UnitSpriteId.CYCLOPS, "Combat Exosuit", BuildingType.BARRACKS,
             supplyCost = 155, creditCost = 88, buildTimeSec = 16.0f,
             maxHp = 290f, speed = 78f, range = 135f, damage = 46f, fireInterval = 0.72f, radius = 20f,
             maxAllowed = 4,
@@ -193,22 +193,22 @@ object UnitCatalog {
 
     val VEHICLE_UNITS = listOf(
         ProducibleUnitSpec(
-            UnitSpriteId.WARTHOG, "Warthog", BuildingType.VEHICLE_FACTORY,
+            UnitSpriteId.WARTHOG, "Gun Buggy", BuildingType.VEHICLE_FACTORY,
             supplyCost = 58, creditCost = 0, buildTimeSec = 9.5f,
             maxHp = 190f, speed = 148f, range = 185f, damage = 18f, fireInterval = 0.30f, radius = 22f,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.SCORPION, "Scorpion", BuildingType.VEHICLE_FACTORY,
+            UnitSpriteId.SCORPION, "Battle Tank", BuildingType.VEHICLE_FACTORY,
             supplyCost = 125, creditCost = 55, buildTimeSec = 16.5f,
             maxHp = 410f, speed = 76f, range = 275f, damage = 76f, fireInterval = 1.25f, radius = 26f,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.WOLVERINE, "Wolverine", BuildingType.VEHICLE_FACTORY,
+            UnitSpriteId.WOLVERINE, "AA Vehicle", BuildingType.VEHICLE_FACTORY,
             supplyCost = 92, creditCost = 36, buildTimeSec = 12.0f,
             maxHp = 240f, speed = 104f, range = 240f, damage = 32f, fireInterval = 0.55f, radius = 24f,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.COBRA, "Cobra", BuildingType.VEHICLE_FACTORY,
+            UnitSpriteId.COBRA, "Rail Tank", BuildingType.VEHICLE_FACTORY,
             supplyCost = 115, creditCost = 48, buildTimeSec = 14.0f,
             maxHp = 260f, speed = 82f, range = 320f, damage = 84f, fireInterval = 1.35f, radius = 25f,
         ),
@@ -216,22 +216,22 @@ object UnitCatalog {
 
     val AIR_UNITS = listOf(
         ProducibleUnitSpec(
-            UnitSpriteId.HORNET, "Hornet", BuildingType.AIRPAD,
+            UnitSpriteId.HORNET, "Attack VTOL", BuildingType.AIRPAD,
             supplyCost = 85, creditCost = 0, buildTimeSec = 11.5f,
             maxHp = 180f, speed = 156f, range = 210f, damage = 24f, fireInterval = 0.40f, radius = 24f, isAir = true,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.FALCON, "Falcon", BuildingType.AIRPAD,
+            UnitSpriteId.FALCON, "Transport VTOL", BuildingType.AIRPAD,
             supplyCost = 74, creditCost = 24, buildTimeSec = 10.0f,
             maxHp = 210f, speed = 142f, range = 195f, damage = 20f, fireInterval = 0.35f, radius = 25f, isAir = true,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.PELICAN, "Pelican", BuildingType.AIRPAD,
+            UnitSpriteId.PELICAN, "Dropship", BuildingType.AIRPAD,
             supplyCost = 105, creditCost = 42, buildTimeSec = 13.5f,
             maxHp = 310f, speed = 132f, range = 190f, damage = 30f, fireInterval = 0.50f, radius = 26f, isAir = true,
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.VULTURE, "Vulture", BuildingType.AIRPAD,
+            UnitSpriteId.VULTURE, "Heavy Gunship", BuildingType.AIRPAD,
             supplyCost = 250, creditCost = 160, buildTimeSec = 24.0f,
             maxHp = 440f, speed = 108f, range = 265f, damage = 64f, fireInterval = 0.65f, radius = 28f, isAir = true,
             maxAllowed = 2,
@@ -239,40 +239,40 @@ object UnitCatalog {
         ),
     )
 
-    // All 6 canonical UNSC Space ships — locked behind Orbital Dock placeholder/chain (NOT buildable at Airpad!)
+    // All 6 Colonial Defense Force Space ships — locked behind Orbital Dock placeholder/chain (NOT buildable at Airpad!)
     val SPACE_UNITS = listOf(
         ProducibleUnitSpec(
-            UnitSpriteId.PARIS, "Paris Frigate", BuildingType.AIRPAD,
+            UnitSpriteId.PARIS, "Escort Frigate", BuildingType.AIRPAD,
             supplyCost = 165, creditCost = 95, buildTimeSec = 18.5f,
             maxHp = 600f, speed = 90f, range = 0f, damage = 65f, fireInterval = 2f, radius = 32f,
             isSpace = true, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.HALBERD, "Halberd Destr.", BuildingType.AIRPAD,
+            UnitSpriteId.HALBERD, "Hunter Destroyer", BuildingType.AIRPAD,
             supplyCost = 185, creditCost = 110, buildTimeSec = 20.5f,
             maxHp = 650f, speed = 95f, range = 0f, damage = 75f, fireInterval = 2f, radius = 32f,
             isSpace = true, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.SAHARA, "Sahara Prowler", BuildingType.AIRPAD,
+            UnitSpriteId.SAHARA, "Stealth Frigate", BuildingType.AIRPAD,
             supplyCost = 140, creditCost = 82, buildTimeSec = 16.0f,
             maxHp = 420f, speed = 115f, range = 0f, damage = 45f, fireInterval = 2f, radius = 28f,
             isSpace = true, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.PHOENIX, "Phoenix Supp.", BuildingType.AIRPAD,
+            UnitSpriteId.PHOENIX, "Colony Support", BuildingType.AIRPAD,
             supplyCost = 240, creditCost = 135, buildTimeSec = 24.0f,
             maxHp = 900f, speed = 65f, range = 0f, damage = 50f, fireInterval = 2f, radius = 40f,
             isSpace = true, maxAllowed = 2, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.MARATHON, "Marathon Cr.", BuildingType.AIRPAD,
+            UnitSpriteId.MARATHON, "Heavy Cruiser", BuildingType.AIRPAD,
             supplyCost = 280, creditCost = 165, buildTimeSec = 28.0f,
             maxHp = 1100f, speed = 60f, range = 0f, damage = 110f, fireInterval = 2f, radius = 42f,
             isSpace = true, maxAllowed = 2, labelTag = "ORBITAL DOCK [PH]",
         ),
         ProducibleUnitSpec(
-            UnitSpriteId.EPOCH, "Epoch Carrier", BuildingType.AIRPAD,
+            UnitSpriteId.EPOCH, "Carrier", BuildingType.AIRPAD,
             supplyCost = 310, creditCost = 185, buildTimeSec = 32.0f,
             maxHp = 1200f, speed = 55f, range = 0f, damage = 95f, fireInterval = 2f, radius = 44f,
             isSpace = true, maxAllowed = 1, labelTag = "ORBITAL DOCK [PH]",

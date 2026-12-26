@@ -791,7 +791,7 @@ fun SelectedUnitPanel(
                     trackColor = PanelDark,
                 )
                 Text(
-                    text = "Tap: Move · Flood: Attack · Passive: Claim · Base: Staff",
+                    text = "Tap: Move · Hunger: Attack · Passive: Claim · Base: Staff",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

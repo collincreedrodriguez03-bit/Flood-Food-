@@ -135,7 +135,7 @@ fun SpriteSheetScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Roster 54 (UNSC $unscCount · Passive $passiveCount · Flood $floodCount) + Base [2A] $baseCount",
+                                text = "Roster 54 (CDF $unscCount · Passive $passiveCount · Hunger $floodCount) + Base [2A] $baseCount",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = UnscOliveBright,
                             )
@@ -183,7 +183,7 @@ fun SpriteSheetScreen(
                     FilterChip(
                         selected = filterKey == "UNSC",
                         onClick = { filterKey = "UNSC" },
-                        label = { Text("UNSC ($unscCount)", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text("CDF ($unscCount)", style = MaterialTheme.typography.labelSmall) },
                     )
                     FilterChip(
                         selected = filterKey == "BASE",
@@ -198,7 +198,7 @@ fun SpriteSheetScreen(
                     FilterChip(
                         selected = filterKey == "FLOOD",
                         onClick = { filterKey = "FLOOD" },
-                        label = { Text("Flood ($floodCount)", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text("Hunger ($floodCount)", style = MaterialTheme.typography.labelSmall) },
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     listOf(1, 2, 3).forEach { scale ->

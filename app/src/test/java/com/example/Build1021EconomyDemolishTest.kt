@@ -291,7 +291,7 @@ class Build1021EconomyDemolishTest {
         assertTrue(ref.contains("Demolish"))
         assertTrue(ref.contains("8:00"))
         assertTrue(ref.contains("45s base"))
-        assertTrue(ref.contains("Marine, Warthog, Hornet = 0 Cr"))
+        assertTrue(ref.contains("Rifle Squad, Gun Buggy, Attack VTOL = 0 Cr"))
 
         val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() }
             ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()

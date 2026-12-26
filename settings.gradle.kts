@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Flood Food"
+rootProject.name = "Void Hunger"
 
 include(":app")

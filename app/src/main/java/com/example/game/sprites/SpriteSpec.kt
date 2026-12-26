@@ -1,22 +1,22 @@
 package com.example.game.sprites
 
 enum class SpriteFaction(val label: String) {
-    UNSC("UNSC"),
+    UNSC("Colonial Defense Force"),
     PASSIVE("Passive"),
-    FLOOD("Flood"),
+    FLOOD("The Hunger"),
 }
 
 enum class SpriteCategory(val label: String) {
-    UNSC_SPACE("UNSC Space"),
-    UNSC_AIR("UNSC Air"),
-    UNSC_GROUND("UNSC Ground"),
-    UNSC_INFANTRY("UNSC Infantry"),
+    UNSC_SPACE("CDF Space"),
+    UNSC_AIR("CDF Air"),
+    UNSC_GROUND("CDF Ground"),
+    UNSC_INFANTRY("CDF Infantry"),
     PASSIVE_WORKER("Passive Workers"),
     PASSIVE_GROUND_AIR("Passive Ground/Air"),
     PASSIVE_SPACE("Passive Space"),
     PASSIVE_BUILDING("Passive Buildings"),
-    FLOOD_FORM("Flood Biomass"),
-    UNSC_BASE("UNSC Base [2A]"),
+    FLOOD_FORM("Hunger Biomass"),
+    UNSC_BASE("CDF Base [2A]"),
 }
 
 /**
@@ -32,124 +32,124 @@ enum class UnitSpriteId(
     val silhouetteNote: String,
     val slice1Playable: Boolean = false,
 ) {
-    // --- UNSC SPACE (6) ---
+    // --- CDF SPACE (6) ---
     PHOENIX(
-        "Phoenix-class",
+        "Colony Support Ship",
         80, 160,
         SpriteFaction.UNSC, SpriteCategory.UNSC_SPACE,
         "Long colony carrier, bulky twin side pods",
     ),
     PARIS(
-        "Paris-class",
+        "Escort Frigate",
         48, 96,
         SpriteFaction.UNSC, SpriteCategory.UNSC_SPACE,
         "Narrow frigate, forked bow, rear engine block",
     ),
     HALBERD(
-        "Halberd-class",
+        "Hunter Destroyer",
         48, 96,
         SpriteFaction.UNSC, SpriteCategory.UNSC_SPACE,
         "Sleek angular destroyer, sharp pointed bow",
     ),
     MARATHON(
-        "Marathon-class",
+        "Heavy Cruiser",
         80, 160,
         SpriteFaction.UNSC, SpriteCategory.UNSC_SPACE,
         "Bulky layered heavy cruiser hull",
     ),
     EPOCH(
-        "Epoch-class",
+        "Carrier",
         80, 160,
         SpriteFaction.UNSC, SpriteCategory.UNSC_SPACE,
         "Wide flat carrier deck, hangar sides",
     ),
     SAHARA(
-        "Sahara Prowler",
+        "Stealth Frigate",
         48, 96,
         SpriteFaction.UNSC, SpriteCategory.UNSC_SPACE,
         "Black stealth wedge, minimal lights",
     ),
 
-    // --- UNSC AIR (4) ---
+    // --- CDF AIR (4) ---
     PELICAN(
-        "D77 Pelican",
+        "Dropship",
         40, 56,
         SpriteFaction.UNSC, SpriteCategory.UNSC_AIR,
         "Twin side nacelles, chin cockpit, rear ramp",
     ),
     HORNET(
-        "AV-14 Hornet",
+        "Attack VTOL",
         40, 56,
         SpriteFaction.UNSC, SpriteCategory.UNSC_AIR,
         "Small VTOL, twin side rotors, open cockpit",
     ),
     FALCON(
-        "UH-144 Falcon",
+        "Transport VTOL",
         40, 56,
         SpriteFaction.UNSC, SpriteCategory.UNSC_AIR,
-        "Tandem-rotor heli, side gunner doors",
+        "Tandem-rotor craft, side gunner doors",
     ),
     VULTURE(
-        "AC-220 Vulture",
+        "Heavy Gunship",
         40, 56,
         SpriteFaction.UNSC, SpriteCategory.UNSC_AIR,
         "Heavy gunship, 4 engine pods, missile racks",
     ),
 
-    // --- UNSC GROUND (4) ---
+    // --- CDF GROUND (4) ---
     WARTHOG(
-        "M12 Warthog",
+        "Gun Buggy",
         32, 48,
         SpriteFaction.UNSC, SpriteCategory.UNSC_GROUND,
-        "Open 4-wheel jeep, rear chain turret",
+        "Open 4-wheel scout vehicle, rear chain turret",
     ),
     SCORPION(
-        "M808 Scorpion",
+        "Battle Tank",
         32, 48,
         SpriteFaction.UNSC, SpriteCategory.UNSC_GROUND,
         "4 separate track pods, long cannon, low hull",
     ),
     WOLVERINE(
-        "M9 Wolverine",
+        "AA Vehicle",
         32, 48,
         SpriteFaction.UNSC, SpriteCategory.UNSC_GROUND,
         "Armored hull, twin angled missile pods",
     ),
     COBRA(
-        "SP42 Cobra",
+        "Rail Tank",
         32, 48,
         SpriteFaction.UNSC, SpriteCategory.UNSC_GROUND,
         "Long railgun vehicle, deployed stabilizers",
     ),
 
-    // --- UNSC INFANTRY (5) ---
+    // --- CDF INFANTRY (5) ---
     MARINE_SQUAD(
-        "Marine Squad",
+        "Rifle Squad",
         32, 32,
         SpriteFaction.UNSC, SpriteCategory.UNSC_INFANTRY,
         "4 olive soldiers, helmets, assault rifles",
         slice1Playable = true,
     ),
     HELLBRINGER_SQUAD(
-        "Hellbringer Squad",
+        "Flame Squad",
         32, 32,
         SpriteFaction.UNSC, SpriteCategory.UNSC_INFANTRY,
         "Bulky flame gear, orange fuel tanks",
     ),
     ODST_SQUAD(
-        "ODST Squad",
+        "Drop Troopers",
         32, 32,
         SpriteFaction.UNSC, SpriteCategory.UNSC_INFANTRY,
         "Black drop armor, full visor, suppressed",
     ),
     SPARTAN_II(
-        "Spartan-II",
+        "Armored Trooper",
         32, 32,
         SpriteFaction.UNSC, SpriteCategory.UNSC_INFANTRY,
-        "Large green MJOLNIR armor, gold visor",
+        "Heavy powered olive armor, gold visor",
     ),
     CYCLOPS(
-        "Cyclops",
+        "Combat Exosuit",
         32, 32,
         SpriteFaction.UNSC, SpriteCategory.UNSC_INFANTRY,
         "Exosuit frame, exposed pilot, heavy arms",
@@ -222,7 +222,7 @@ enum class UnitSpriteId(
         slice1Playable = true,
     ),
     CIV_MEDEVAC_PELICAN(
-        "Medevac Pelican",
+        "Medevac Dropship",
         40, 56,
         SpriteFaction.PASSIVE, SpriteCategory.PASSIVE_GROUND_AIR,
         "White/blue twin-nacelle red cross",
@@ -234,7 +234,7 @@ enum class UnitSpriteId(
         "Light tan/blue twin-duct hopper",
     ),
     CIV_ALBATROSS(
-        "Albatross",
+        "Heavy Lifter",
         40, 56,
         SpriteFaction.PASSIVE, SpriteCategory.PASSIVE_GROUND_AIR,
         "Wide 4-pod bulky dropship",
@@ -342,48 +342,48 @@ enum class UnitSpriteId(
         slice1Playable = true,
     ),
 
-    // --- FLOOD BIOMASS (8) ---
+    // --- HUNGER BIOMASS (8) ---
     FLOOD_INFECTION(
-        "Infection Form",
+        "Parasite Pod",
         16, 16,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Spore sac, tentacles, glowing core",
         slice1Playable = true,
     ),
     FLOOD_COMBAT(
-        "Combat Form",
+        "Infected Host",
         32, 32,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Twisted host, elongated claw arm",
         slice1Playable = true,
     ),
     FLOOD_CARRIER(
-        "Carrier Form",
+        "Spore Carrier",
         32, 32,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Swollen spore sac, small legs",
         slice1Playable = true,
     ),
     FLOOD_PURE_STALKER(
-        "Pure Stalker",
+        "Evolved Stalker",
         32, 32,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Quadruped spiky serrated form",
     ),
     FLOOD_PURE_TANK(
-        "Pure Tank",
+        "Evolved Tank",
         40, 48,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Huge hulking armored biomass brute",
     ),
     FLOOD_PURE_RANGED(
-        "Pure Ranged",
+        "Evolved Ranged",
         32, 40,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Rooted base, spine-launching maw",
     ),
     FLOOD_JUGGERNAUT(
-        "Juggernaut",
+        "Siege Form",
         64, 64,
         SpriteFaction.FLOOD, SpriteCategory.FLOOD_FORM,
         "Massive merged command monstrosity",

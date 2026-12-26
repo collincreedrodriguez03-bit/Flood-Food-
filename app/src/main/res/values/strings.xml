@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Flood Food</string>
+    <string name="app_name">Void Hunger</string>
     <string name="badge_slice_one">BUILD 1.0.23</string>
     <string name="badge_placeholder_tuning">PLACEHOLDER TUNING</string>
     <string name="action_play_slice">DEPLOY BUILD 1.0.23</string>
@@ -18,7 +18,7 @@
     <string name="cd_back">Back</string>
     <string name="cd_toggle_pause">Toggle Pause</string>
     <string name="cd_center_hq">Jump to HQ</string>
-    <string name="cd_center_nest">Jump to Flood Nest</string>
+    <string name="cd_center_nest">Jump to Hunger Nest</string>
     <string name="cd_reset_zoom">Reset Zoom</string>
     <string name="cd_toggle_labels">Toggle Labels</string>
     <string name="cd_toggle_infest">Toggle Infestation Overlay</string>
@@ -33,5 +33,5 @@
     <string name="menu_btn_settings">SETTINGS</string>
     <string name="menu_version_label">Build 1.0.23</string>
     <string name="menu_tagline_prefix">Protect the food.</string>
-    <string name="menu_tagline_accent">Purge the Flood.</string>
+    <string name="menu_tagline_accent">Starve the Hunger.</string>
 </resources>

@@ -92,7 +92,7 @@ class Build1018TruthMaskingTest {
         val snap = sim.snapshot()
         val obj = snap.objectiveAlert.orEmpty().lowercase()
 
-        assertTrue("Ring objective must mention scout/defend/attack Flood: $obj", obj.contains("attack") && obj.contains("flood"))
+        assertTrue("Ring objective must mention scout/defend/attack Hunger: $obj", obj.contains("attack") && obj.contains("hunger"))
         assertFalse("Ring objective must NOT say claim colony: $obj", obj.contains("claim colony"))
         assertFalse("Ring objective must NOT say staff mines: $obj", obj.contains("staff mines"))
     }
@@ -105,7 +105,7 @@ class Build1018TruthMaskingTest {
         assertTrue("Popup must mask Global % before discovery", hud.contains("?% (unscanned)"))
         assertTrue("Popup must mask Flood Mass before discovery", hud.contains("Masked (unscanned)"))
         assertTrue("Popup must mask Stage Third before discovery", hud.contains("? (Unscanned)"))
-        assertTrue("Ring objective on HUD must prioritize scout/defend/attack Flood", hud.contains("Scout, defend fleet, and attack Flood nests & bodies."))
+        assertTrue("Ring objective on HUD must prioritize scout/defend/attack Hunger", hud.contains("Scout, defend fleet, and attack Hunger nests & bodies."))
 
         val spaceHud = (File("src/main/java/com/example/ui/SpaceOverlayHud.kt").takeIf { it.exists() }
             ?: File("app/src/main/java/com/example/ui/SpaceOverlayHud.kt")).readText()

@@ -316,7 +316,7 @@ fun SpaceMapCanvas(
             )
             val statusStr = when {
                 !loc.floodDiscovered -> "UNSCANNED · SCOUT SECTOR"
-                loc.owner == LocationOwner.FLOOD_HELD -> "FLOOD WORLD 100%"
+                loc.owner == LocationOwner.FLOOD_HELD -> "HUNGER WORLD 100%"
                 loc.infestationPercent > 0 -> "${loc.owner.label.uppercase()} · ${loc.infestationPercent}% INF"
                 else -> "${loc.owner.label.uppercase()} · DEF ${loc.orbitalDefenseHp.toInt()}"
             }

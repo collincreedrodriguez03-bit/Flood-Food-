@@ -126,50 +126,50 @@ fun HowToPlayScreen(
             item {
                 GuideCard("CONTROLS & CAMERA [LOCKED]", UnscOliveBright, listOf(
                     "Tap friendly unit or building to select. Use Army / Civs buttons or Box mode to drag-select groups.",
-                    "Tap open ground to Move, Flood to Attack, Passive Colony to Claim, or Player Building (with Civs selected) to Staff.",
+                    "Tap open ground to Move, Hunger to Attack, Passive Colony to Claim, or Player Building (with Civs selected) to Staff.",
                     "Pinch-zoom or use right-side + / - / Reset buttons. Tap the Minimap or HQ / Colony / Nest icons to jump.",
                     "BUILD opens ghost placement for HQ, Habitat, Mine, Reactor, Barracks, Vehicle Factory, Airpad, Turret, and Wall.",
                 ))
             }
             item {
                 GuideCard("BASE, ECONOMY & PACING [PLACEHOLDER]", AlertAmber, listOf(
-                    "Resource roles: Supply builds structures & basic units (Marine, Warthog, Hornet = 0 Cr). Credit [PH] is for elites, special units & HQ only (HQ = 80 Cr). Civilians provide galaxy cap & auto-staff.",
+                    "Resource roles: Supply builds structures & basic units (Rifle Squad, Gun Buggy, Attack VTOL = 0 Cr). Credit [PH] is for elites, special units & HQ only (HQ = 80 Cr). Civilians provide galaxy cap & auto-staff.",
                     "Local Power is Used/Cap only (never negative). Placement stops if over cap (NEED REACTOR +X). Over-cap pauses lowest priority only: Airpad > Vehicle Factory > Barracks > Mine.",
                     "Habitat cap (paired diminishing, galaxy-wide, base 6): +7, +7, +6, +6, +5, +5, then +4 onward (totals: 13, 20, 26, 32, 37, 42, 46, 50).",
                     "Civilian spawn [PH]: 45s base, −3s per Habitat, minimum 20s. Civilians auto-staff local buildings (tap − unassigns with 30s HOLD & keeps AUTO ON; hold − sets AUTO OFF; manual move gives 30s HOLD).",
                     "Demolish: Select any player building → DEMOLISH → CONFIRM. Refunds 50% Supply [PH] (and 50% Credit [PH] only if it cost Credit). Staff become idle local civilians; only HQ cannot be demolished.",
-                    "Elite unlocks [PH]: Spartan-II (cap 2), Cyclops (cap 4), Vulture (cap 2) unlock at Hive discovered OR 8:00 elapsed.",
+                    "Elite unlocks [PH]: Armored Trooper (cap 2), Combat Exosuit (cap 4), Heavy Gunship (cap 2) unlock at Hive discovered OR 8:00 elapsed.",
                 ))
             }
             item {
-                GuideCard("FLOOD HORROR RULES [LOCKED]", FloodToxic, listOf(
-                    "Starting Flood Mass is ALWAYS 0. Waves launch ONLY from Mass gained via consumption or successful Flood attacks.",
+                GuideCard("HUNGER HORROR RULES [LOCKED]", FloodToxic, listOf(
+                    "Starting Hunger Mass is ALWAYS 0. Waves launch ONLY from Mass gained via consumption or successful Hunger attacks.",
                     "NO wave timer, NO wave-number term, NO idle-tick spread.",
-                    "Pure Forms shape-shift dynamically, and appear ONLY after Hive / Coordinated Mass — never as starting Nest guards.",
-                    "Flood eats civilians, passive vehicles, and buildings while preserving infested silhouettes under biomass tendrils.",
+                    "Evolved Forms shape-shift dynamically, and appear ONLY after Hive / Coordinated Mass — never as starting Nest guards.",
+                    "The Hunger eats civilians, passive vehicles, and buildings while preserving infested silhouettes under biomass tendrils.",
                 ))
             }
             item {
                 GuideCard("PLANET BOX ARENA & WRAPPED SPACE [LOCKED]", PassiveBlue, listOf(
-                    "Planet / Ring surface maps are bounded BOX ARENAS with visible walls — units, camera, and orders stop at boundaries (NO planet wrap).",
-                    "Wrapped map applies ONLY to the 4-world Space layer: Frozen Planet, Desert Planet, Jungle Planet (start), and Ring (starts NOT consumed).",
+                    "Planet / Hunger Ring surface maps are bounded BOX ARENAS with visible walls — units, camera, and orders stop at boundaries (NO planet wrap).",
+                    "Wrapped map applies ONLY to the 4-world Space layer: Frozen Planet, Desert Planet, Jungle Planet (start), and The Hunger Ring (starts NOT consumed).",
                     "Space View is ALWAYS viewable regardless of having space vehicles. Controlling ships requires building fleet at Airpad.",
                     "Ship travel / landing uses a 2-second fade transition. Tap the GLB/LOC HUD pills or infestation meter anytime for a live breakdown.",
                 ))
             }
             item {
                 GuideCard("INFESTATION METRICS EXPLAINED", FloodToxic, listOf(
-                    "GLOBAL % (GLB): Average infestation across all 4 worlds (starts 0% before Flood consumes passives; rises strictly from real consumption/infestation).",
+                    "GLOBAL % (GLB): Average infestation across all 4 worlds (starts 0% before The Hunger consumes passives; rises strictly from real consumption/infestation).",
                     "LOCAL % (LOC): Converted/infested/consumed passive assets inside the currently viewed sector only (Jungle starts 0%).",
                     "WORLD % (Space card): Infestation of the selected destination in Space (hidden/unscanned worlds stay masked until scouted or detected).",
-                    "FLOOD MASS: Earned strictly from consumption & successful Flood attacks. Launches a wave at 30/30 — never advances from time.",
-                    "STAGE THIRD: Global escalation tier driven by Global %: 0–33% Feral · 34–66% Hive / Pods · 67–100% Flood Planet.",
+                    "HUNGER MASS: Earned strictly from consumption & successful Hunger attacks. Launches a wave at 30/30 — never advances from time.",
+                    "STAGE THIRD: Global escalation tier driven by Global %: 0–33% Feral · 34–66% Hive / Pods · 67–100% Hunger World.",
                 ))
             }
             item {
                 GuideCard("WIN / LOSE CONDITIONS", UnscOliveBright, listOf(
-                    "WIN [LOCKED]: Destroy ALL Flood bodies AND ALL Flood nests/destinations across planet and Space.",
-                    "LOSE [PROPOSED]: Defeat only when no HQ/location or valid rebuild path remains (never on 0 Marines/Civs alone).",
+                    "WIN [LOCKED]: Destroy ALL Hunger bodies AND ALL Hunger nests/destinations across planet and Space.",
+                    "LOSE [PROPOSED]: Defeat only when no HQ/location or valid rebuild path remains (never on 0 Rifle Squads/Civs alone).",
                     "STATUS LEGEND: LOCKED = mandatory rule · PROPOSED = candidate pending sign-off · PLACEHOLDER = tunable value · OPEN = awaiting final PDF/playtest.",
                 ))
             }
@@ -231,10 +231,10 @@ fun UnitIndexScreen(
             ) {
                 listOf(
                     "ALL" to "All (63)",
-                    "UNSC" to "UNSC (19)",
+                    "UNSC" to "CDF (19)",
                     "BASE" to "Base (9)",
                     "PASSIVE" to "Passive (27)",
-                    "FLOOD" to "Flood (8)",
+                    "FLOOD" to "Hunger (8)",
                 ).forEach { (key, label) ->
                     val isSelected = filter == key
                     FilterChip(
@@ -302,7 +302,7 @@ private fun UnitIndexRow(sprite: UnitSpriteId) {
     val roleLabel = when {
         prodSpec != null -> prodSpec.producer.displayName
         bldgType != null -> "Structure"
-        sprite.faction == SpriteFaction.FLOOD -> "Flood"
+        sprite.faction == SpriteFaction.FLOOD -> "The Hunger"
         else -> "Passive"
     }
 
@@ -403,7 +403,7 @@ private fun UnitIndexRow(sprite: UnitSpriteId) {
                         } else {
                             "Event-driven biomass horror · Eats units for Mass (0 start) [LOCKED]"
                         }
-                    else -> "Claimable by UNSC or infested preserving silhouette [LOCKED]"
+                    else -> "Claimable by CDF or infested preserving silhouette [LOCKED]"
                 }
                 Text(
                     text = detail,

@@ -552,11 +552,11 @@ class GameViewModel : ViewModel() {
         safeSimCall("lift_to_orbit") {
             val transportId = sim.snapshot().selectedTransport?.entityId ?: sim.findTransport()?.id
             if (transportId == null) {
-                showToast("NO PELICAN TRANSPORT TO LIFT")
+                showToast("NO DROPSHIP TRANSPORT TO LIFT")
                 return@safeSimCall
             }
             val ok = sim.liftTransportToOrbit(transportId)
-            showToast(if (ok) "PELICAN LIFTED TO ORBIT" else "LIFT TO ORBIT FAILED")
+            showToast(if (ok) "DROPSHIP LIFTED TO ORBIT" else "LIFT TO ORBIT FAILED")
             syncSnapshot()
         }
     }

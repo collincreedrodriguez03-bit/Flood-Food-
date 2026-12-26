@@ -946,7 +946,7 @@ fun TacticalMinimap(
             .background(Color(0xEE101410), MaterialTheme.shapes.small)
             .border(1.5.dp, Color(0xFF4A5648), MaterialTheme.shapes.small)
             .padding(3.dp)
-            .semantics { contentDescription = "Tactical Box Arena minimap. Tap anywhere to jump camera. Square is HQ, diamond is Colony, ringed beacon is Flood Nest." },
+            .semantics { contentDescription = "Tactical Box Arena minimap. Tap anywhere to jump camera. Square is HQ, diamond is Colony, ringed beacon is Hunger Nest." },
     ) {
         Box(
             modifier = Modifier

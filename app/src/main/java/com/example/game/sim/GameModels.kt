@@ -26,7 +26,7 @@ enum class EntityKind {
 enum class FloodStage(val label: String, val massThreshold: Int, val consumedThreshold: Int) {
     FERAL("Feral", 0, 0),
     HIVE("Hive", 60, 3), // [PH] requires real earned Mass AND consumed hosts/buildings/vehicles
-    PROTO_GRAVEMIND("Proto-Gravemind", 140, 6), // [PH]
+    PROTO_GRAVEMIND("Proto-Hivemind", 140, 6), // [PH]
     COORDINATED("Coordinated", 240, 9), // [PH]
 }
 
