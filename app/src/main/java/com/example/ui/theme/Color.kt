@@ -33,3 +33,14 @@ val HudScrim = Color(0xE2121712)
 val HudScrimStrong = Color(0xF20D110E)
 val MetalBorder = Color(0xFF434D41)
 val MetalInset = Color(0xFF1A211A)
+
+// Main Menu static target palette
+val MenuSpaceDeep = Color(0xFF02050C)
+val MenuTealBright = Color(0xFF5CF2E2)
+val MenuTeal = Color(0xFF28C8C0)
+val MenuTealDim = Color(0xFF125A63)
+val MenuPanelFill = Color(0xCC06111F)
+val MenuPanelFillDisabled = Color(0x88060D17)
+val MenuTextWhite = Color(0xFFF2F7FA)
+val MenuTextMuted = Color(0xFF7B95A3)
+

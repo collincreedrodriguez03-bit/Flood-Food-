@@ -26,4 +26,12 @@
     <string name="cd_open_events">Toggle Event Log</string>
     <string name="cd_open_sprites">Open Sprite Preview</string>
     <string name="cd_open_settings">Open Settings</string>
+    <string name="menu_btn_continue">CONTINUE</string>
+    <string name="menu_btn_new_game">NEW GAME</string>
+    <string name="menu_btn_how_to_play">HOW TO PLAY</string>
+    <string name="menu_btn_unit_index">UNIT INDEX</string>
+    <string name="menu_btn_settings">SETTINGS</string>
+    <string name="menu_version_label">Build 1.0.23</string>
+    <string name="menu_tagline_prefix">Protect the food.</string>
+    <string name="menu_tagline_accent">Purge the Flood.</string>
 </resources>

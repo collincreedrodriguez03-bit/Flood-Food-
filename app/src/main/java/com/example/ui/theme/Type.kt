@@ -21,6 +21,12 @@ val JetBrainsMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
+val SilkscreenFamily = FontFamily(
+    Font(R.font.silkscreen, FontWeight.Normal),
+    Font(R.font.silkscreen, FontWeight.Bold),
+)
+
+
 val Typography = Typography(
     displaySmall = TextStyle(
         fontFamily = ChakraPetchFamily,
