@@ -113,6 +113,9 @@ import com.example.ui.theme.VoidSlate
 fun GameHudScreen(
     state: GameUiState,
     onBackToMenu: () -> Unit,
+    onBackClick: () -> Unit = onBackToMenu,
+    onConfirmReturnToMenu: () -> Unit = onBackToMenu,
+    onCancelReturnToMenu: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onTogglePause: () -> Unit,
     onSaveGame: () -> Unit = {},
@@ -261,7 +264,7 @@ fun GameHudScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f).padding(end = 6.dp),
                 ) {
-                    IconButton(onClick = onBackToMenu, modifier = Modifier.testTag("hud_back_button")) {
+                    IconButton(onClick = onBackClick, modifier = Modifier.testTag("hud_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
                     }
 
@@ -1025,8 +1028,69 @@ fun GameHudScreen(
                         OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                             Text(stringResource(R.string.action_retry))
                         }
-                        OutlinedButton(onClick = onBackToMenu, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        OutlinedButton(
+                            onClick = onBackToMenu,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_menu_button"),
+                        ) {
                             Text(stringResource(R.string.action_menu))
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- Build 1.0.24: Confirm Exit to Menu (Unsaved Progress Warning) ---
+        if (state.showExitConfirmDialog) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xBB070A08))
+                    .clickable(enabled = true, onClick = onCancelReturnToMenu)
+                    .testTag("exit_confirm_overlay"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    color = PanelDark,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .padding(20.dp)
+                        .widthIn(min = 280.dp, max = 380.dp)
+                        .border(1.5.dp, AlertAmber, MaterialTheme.shapes.medium)
+                        .clickable(enabled = false) {}
+                        .testTag("exit_confirm_dialog"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            "LEAVE MATCH?",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = AlertAmber,
+                        )
+                        Text(
+                            "Unsaved progress will be lost if you return to the main menu.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onCancelReturnToMenu,
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("exit_confirm_cancel_button"),
+                            ) {
+                                Text("CANCEL")
+                            }
+                            Button(
+                                onClick = onConfirmReturnToMenu,
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("exit_confirm_ok_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
+                            ) {
+                                Text("EXIT")
+                            }
                         }
                     }
                 }

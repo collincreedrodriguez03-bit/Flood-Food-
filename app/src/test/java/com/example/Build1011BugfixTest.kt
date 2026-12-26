@@ -25,26 +25,26 @@ class Build1011BugfixTest {
 
     @Test
     fun bug21_everyVersionLabelSyncedTo1011() {
-        assertEquals("Build 1.0.23", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.24", PlaceholderTuning.BUILD_VERSION)
 
         val gradle = (File("build.gradle.kts").takeIf { it.exists() } ?: File("app/build.gradle.kts")).readText()
-        assertTrue("versionName must be 1.0.23", gradle.contains("""versionName = "1.0.23""""))
-        assertTrue("versionCode must be 1023", gradle.contains("versionCode = 1023"))
+        assertTrue("versionName must be 1.0.24", gradle.contains("""versionName = "1.0.24""""))
+        assertTrue("versionCode must be 1024", gradle.contains("versionCode = 1024"))
 
         val strings = (File("src/main/res/values/strings.xml").takeIf { it.exists() } ?: File("app/src/main/res/values/strings.xml")).readText()
-        assertTrue("strings.xml badge must be BUILD 1.0.23", strings.contains("BUILD 1.0.23"))
-        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.23", strings.contains("DEPLOY BUILD 1.0.23"))
+        assertTrue("strings.xml badge must be BUILD 1.0.24", strings.contains("BUILD 1.0.24"))
+        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.24", strings.contains("DEPLOY BUILD 1.0.24"))
 
         val menu = (File("src/main/java/com/example/ui/MainMenuScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/MainMenuScreen.kt")).readText()
-        assertTrue("MainMenuScreen footer must show Build 1.0.23", menu.contains("Build 1.0.23"))
+        assertTrue("MainMenuScreen footer must show Build 1.0.24", menu.contains("Build 1.0.24"))
 
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
         val readme = File(rootDir, "README.md").readText()
-        assertTrue("README.md must list Build 1.0.23", readme.contains("Build 1.0.23"))
-        assertTrue("README.md must list versionCode = 1023", readme.contains("versionCode = 1023"))
+        assertTrue("README.md must list Build 1.0.24", readme.contains("Build 1.0.24"))
+        assertTrue("README.md must list versionCode = 1024", readme.contains("versionCode = 1024"))
 
         val metadata = File(rootDir, "metadata.json").readText()
-        assertTrue("metadata.json description must show Build 1.0.23", metadata.contains("Build 1.0.23"))
+        assertTrue("metadata.json description must show Build 1.0.24", metadata.contains("Build 1.0.24"))
         assertTrue("metadata.json must keep MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API", metadata.contains("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"))
     }
 

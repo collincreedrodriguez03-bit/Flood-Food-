@@ -79,6 +79,8 @@ data class GameUiState(
     val crashRecoveryNotice: String? = null,
     // Build 1.0.16: versioned local save availability
     val hasSaveGame: Boolean = false,
+    // Build 1.0.24: unsaved-progress confirmation when leaving active/paused match to menu
+    val showExitConfirmDialog: Boolean = false,
 )
 
 class GameViewModel : ViewModel() {
@@ -218,9 +220,11 @@ class GameViewModel : ViewModel() {
         _uiState.update { it.copy(hasSaveGame = file.exists() && file.length() > 0L) }
     }
 
-    fun saveGame(): Boolean {
+    fun saveGame(): Boolean = writeSaveFile(showFeedback = true)
+
+    private fun writeSaveFile(showFeedback: Boolean): Boolean {
         val file = saveFile ?: run {
-            showToast("SAVE UNAVAILABLE (NO STORAGE DIR)")
+            if (showFeedback) showToast("SAVE UNAVAILABLE (NO STORAGE DIR)")
             return false
         }
         return try {
@@ -230,13 +234,32 @@ class GameViewModel : ViewModel() {
             if (file.exists()) file.delete()
             check(tmp.renameTo(file)) { "Could not finalize save file rename" }
             _uiState.update { it.copy(hasSaveGame = true) }
-            showToast("GAME SAVED (SEED ${sim.worldSeed})")
+            if (showFeedback) showToast("GAME SAVED (SEED ${sim.worldSeed})")
             true
         } catch (t: Throwable) {
             recordCrashGuard("save_game", t)
-            _uiState.update { it.copy(crashRecoveryNotice = "Save failed: ${t.message ?: t.javaClass.simpleName}") }
+            if (showFeedback) {
+                _uiState.update { it.copy(crashRecoveryNotice = "Save failed: ${t.message ?: t.javaClass.simpleName}") }
+            }
             false
         }
+    }
+
+    /**
+     * Build 1.0.24: Immediately pauses an active match when the app backgrounds/stops,
+     * zeroes accumulated frame time to prevent jumps, and safely autosaves if storage is ready.
+     */
+    fun onAppBackgrounded() {
+        simAccumulatorSec = 0f
+        if (_uiState.value.screen != AppScreen.GAME) return
+        val wasPlaying = sim.phase == GamePhase.PLAYING
+        if (wasPlaying) {
+            sim.pauseGame()
+        }
+        if (sim.phase == GamePhase.PAUSED && saveFile != null) {
+            writeSaveFile(showFeedback = false)
+        }
+        syncSnapshot()
     }
 
     fun continueGame() {
@@ -362,7 +385,11 @@ class GameViewModel : ViewModel() {
 
         when (state.spaceMode) {
             InteractionMode.PATROL -> {
-                if (sim.orderSpacePatrol(wx, wy)) showToast("FLEET: PATROL SET")
+                if (sim.orderSpacePatrol(wx, wy)) {
+                    showToast("FLEET: PATROL SET" + (sim.lockedConvoyReasonForSelected()?.let { " ($it)" } ?: ""))
+                } else {
+                    sim.lockedConvoyReasonForSelected()?.let(::showToast)
+                }
                 _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
                 return@safeSimCall
             }
@@ -596,19 +623,34 @@ class GameViewModel : ViewModel() {
     }
 
     fun orderEscort() {
-        val ok = if (_uiState.value.viewLayer == ViewLayer.SPACE) {
-            sim.orderSpaceEscort()
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            val ok = sim.orderSpaceEscort()
+            val lockedMsg = sim.lockedConvoyReasonForSelected()
+            showToast(
+                when {
+                    ok && lockedMsg != null -> "ORDER: ESCORT ($lockedMsg)"
+                    ok -> "ORDER: ESCORT"
+                    lockedMsg != null -> lockedMsg
+                    else -> "NEED ANOTHER ALLY TO ESCORT"
+                },
+            )
         } else {
-            sim.orderSelectedEscort()
+            val ok = sim.orderSelectedEscort()
+            showToast(if (ok) "ORDER: ESCORT" else "NEED ANOTHER ALLY TO ESCORT")
         }
-        showToast(if (ok) "ORDER: ESCORT" else "NEED ANOTHER ALLY TO ESCORT")
         syncSnapshot()
     }
 
     fun orderDockOrClaim() {
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             val targetId = sim.selectedLocationId ?: sim.activeLocationId
-            if (sim.orderSpaceDockAt(targetId)) showToast("FLEET: DOCK AT WORLD")
+            val ok = sim.orderSpaceDockAt(targetId)
+            val lockedMsg = sim.lockedConvoyReasonForSelected()
+            when {
+                ok && lockedMsg != null -> showToast("FLEET: DOCK AT WORLD ($lockedMsg)")
+                ok -> showToast("FLEET: DOCK AT WORLD")
+                lockedMsg != null -> showToast(lockedMsg)
+            }
             syncSnapshot()
         } else {
             orderClaimNearest()
@@ -735,6 +777,7 @@ class GameViewModel : ViewModel() {
     fun navigateBack() {
         _uiState.update {
             when {
+                it.showExitConfirmDialog -> it.copy(showExitConfirmDialog = false)
                 it.showSettingsDialog -> it.copy(showSettingsDialog = false)
                 it.screen == AppScreen.SPRITE_SHEET || it.screen == AppScreen.UNIT_INDEX || it.screen == AppScreen.HOW_TO_PLAY ->
                     it.copy(screen = it.previousScreen)
@@ -747,12 +790,25 @@ class GameViewModel : ViewModel() {
                 it.mode == InteractionMode.BUILD_GHOST -> it.copy(mode = InteractionMode.COMMAND, buildGhost = null)
                 it.mode == InteractionMode.SET_RALLY -> it.copy(mode = InteractionMode.COMMAND, rallyBuildingId = null)
                 it.showBuildMenu -> it.copy(showBuildMenu = false)
+                it.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING -> {
+                    simAccumulatorSec = 0f
+                    sim.pauseGame()
+                    it.copy(
+                        snapshot = sim.snapshot(),
+                        showEventLog = false,
+                        orbitalTargetingRemainingSec = 0f,
+                        orbitalPreviewWorld = null,
+                    )
+                }
+                it.screen == AppScreen.GAME && sim.phase == GamePhase.PAUSED -> it
                 it.screen == AppScreen.GAME -> {
                     sim.reset(startPlaying = false)
                     it.copy(
                         screen = AppScreen.MENU,
+                        viewLayer = ViewLayer.PLANET,
                         snapshot = sim.snapshot(),
                         showEventLog = false,
+                        showExitConfirmDialog = false,
                         orbitalTargetingRemainingSec = 0f,
                         orbitalPreviewWorld = null,
                     )
@@ -762,7 +818,29 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    /** Build 1.0.24: Menu button from Pause asks unsaved-progress confirmation. */
+    fun requestReturnToMenu() {
+        if (_uiState.value.screen == AppScreen.GAME &&
+            (sim.phase == GamePhase.PLAYING || sim.phase == GamePhase.PAUSED)
+        ) {
+            simAccumulatorSec = 0f
+            sim.pauseGame()
+            _uiState.update { it.copy(showExitConfirmDialog = true, snapshot = sim.snapshot()) }
+        } else {
+            returnToMenu()
+        }
+    }
+
+    fun cancelReturnToMenu() {
+        _uiState.update { it.copy(showExitConfirmDialog = false, snapshot = sim.snapshot()) }
+    }
+
+    fun confirmReturnToMenu() {
+        returnToMenu()
+    }
+
     fun returnToMenu() {
+        simAccumulatorSec = 0f
         sim.reset(startPlaying = false)
         _uiState.update {
             it.copy(
@@ -774,6 +852,7 @@ class GameViewModel : ViewModel() {
                 buildGhost = null,
                 rallyBuildingId = null,
                 showEventLog = false,
+                showExitConfirmDialog = false,
             )
         }
     }
@@ -1192,7 +1271,13 @@ class GameViewModel : ViewModel() {
 
     fun orderAttackNest() {
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
-            if (sim.orderSpaceAttackNearest()) showToast("FLEET: ATTACK NEAREST")
+            val ok = sim.orderSpaceAttackNearest()
+            val lockedMsg = sim.lockedConvoyReasonForSelected()
+            when {
+                ok && lockedMsg != null -> showToast("FLEET: ATTACK NEAREST ($lockedMsg)")
+                ok -> showToast("FLEET: ATTACK NEAREST")
+                lockedMsg != null -> showToast(lockedMsg)
+            }
             syncSnapshot()
         } else {
             if (sim.orderSelectedAttackNest()) showToast("ORDER: ATTACK NEST")
@@ -1202,7 +1287,13 @@ class GameViewModel : ViewModel() {
 
     fun orderHold() {
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
-            if (sim.orderSpaceHold()) showToast("FLEET: HOLD")
+            val ok = sim.orderSpaceHold()
+            val lockedMsg = sim.lockedConvoyReasonForSelected()
+            when {
+                ok && lockedMsg != null -> showToast("FLEET: HOLD ($lockedMsg)")
+                ok -> showToast("FLEET: HOLD")
+                lockedMsg != null -> showToast(lockedMsg)
+            }
             syncSnapshot()
         } else {
             sim.orderSelectedHold()

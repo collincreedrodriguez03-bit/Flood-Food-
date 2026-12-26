@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.game.AppScreen
@@ -57,7 +58,10 @@ class MainActivity : ComponentActivity() {
                     )
                     AppScreen.GAME -> GameHudScreen(
                         state = state,
-                        onBackToMenu = vm::returnToMenu,
+                        onBackToMenu = vm::requestReturnToMenu,
+                        onBackClick = vm::navigateBack,
+                        onConfirmReturnToMenu = vm::confirmReturnToMenu,
+                        onCancelReturnToMenu = vm::cancelReturnToMenu,
                         onOpenSettings = vm::openSettingsDialog,
                         onTogglePause = vm::togglePause,
                         onSaveGame = vm::saveGame,
@@ -150,6 +154,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        ViewModelProvider(this)[GameViewModel::class.java].onAppBackgrounded()
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

@@ -13,6 +13,75 @@ import org.json.JSONObject
 object GameSaveCodec {
     const val SAVE_SCHEMA_VERSION = 4
 
+    /**
+     * Build 1.0.24: Maps legacy Flood Food / canon display labels in older saves to current
+     * Void Hunger original display names without altering internal enum/ID/save keys or UNSCANNED.
+     */
+    private val LEGACY_REPLACEMENTS: List<Pair<Regex, String>> = listOf(
+        Regex("Ring Installation", RegexOption.IGNORE_CASE) to "The Hunger Ring",
+        Regex("Flood Food", RegexOption.IGNORE_CASE) to "Void Hunger",
+        Regex("The Flood", RegexOption.IGNORE_CASE) to "The Hunger",
+        Regex("Flood Planet", RegexOption.IGNORE_CASE) to "Hunger World",
+        Regex("Flood World", RegexOption.IGNORE_CASE) to "Hunger World",
+        Regex("Flood Mass", RegexOption.IGNORE_CASE) to "Hunger Mass",
+        Regex("Flood Stage", RegexOption.IGNORE_CASE) to "Hunger Stage",
+        Regex("Flood Nest", RegexOption.IGNORE_CASE) to "Hunger Nest",
+        Regex("Flood outbreak", RegexOption.IGNORE_CASE) to "Hunger outbreak",
+        Regex("Flood bodies", RegexOption.IGNORE_CASE) to "Hunger bodies",
+        Regex("Flood nests", RegexOption.IGNORE_CASE) to "Hunger nests",
+        Regex("Flood targets", RegexOption.IGNORE_CASE) to "Hunger targets",
+        Regex("Flood pod", RegexOption.IGNORE_CASE) to "Hunger pod",
+        Regex("Flood attack", RegexOption.IGNORE_CASE) to "Hunger attack",
+        Regex("Flood evolved", RegexOption.IGNORE_CASE) to "The Hunger evolved",
+        Regex("Global Flood", RegexOption.IGNORE_CASE) to "Global Hunger",
+        Regex("Space Flood", RegexOption.IGNORE_CASE) to "Space Hunger",
+        Regex("engaging Flood", RegexOption.IGNORE_CASE) to "engaging The Hunger",
+        Regex("Ring Spore Pod", RegexOption.IGNORE_CASE) to "Hunger Ring Spore Pod",
+        Regex("\\bon Ring\\b") to "on The Hunger Ring",
+        Regex("\\bUNSC\\b") to "CDF",
+        Regex("Spartan-II", RegexOption.IGNORE_CASE) to "Armored Trooper",
+        Regex("\\bSpartan\\b", RegexOption.IGNORE_CASE) to "Armored Trooper",
+        Regex("\\bHellbringer\\b", RegexOption.IGNORE_CASE) to "Flame Squad",
+        Regex("\\bODST\\b") to "Drop Troopers",
+        Regex("\\bMarine\\b", RegexOption.IGNORE_CASE) to "Rifle Squad",
+        Regex("\\bCyclops\\b", RegexOption.IGNORE_CASE) to "Combat Exosuit",
+        Regex("\\bWarthog\\b", RegexOption.IGNORE_CASE) to "Gun Buggy",
+        Regex("\\bScorpion\\b", RegexOption.IGNORE_CASE) to "Battle Tank",
+        Regex("\\bCobra\\b", RegexOption.IGNORE_CASE) to "Rail Tank",
+        Regex("\\bWolverine\\b", RegexOption.IGNORE_CASE) to "AA Vehicle",
+        Regex("\\bPelican\\b", RegexOption.IGNORE_CASE) to "Dropship",
+        Regex("\\bHornet\\b", RegexOption.IGNORE_CASE) to "Attack VTOL",
+        Regex("\\bFalcon\\b", RegexOption.IGNORE_CASE) to "Transport VTOL",
+        Regex("\\bVulture\\b", RegexOption.IGNORE_CASE) to "Heavy Gunship",
+        Regex("\\bAlbatross\\b", RegexOption.IGNORE_CASE) to "Heavy Lifter",
+        Regex("Paris-class Frigate", RegexOption.IGNORE_CASE) to "Escort Frigate",
+        Regex("Paris Frigate", RegexOption.IGNORE_CASE) to "Escort Frigate",
+        Regex("Halberd Destroyer", RegexOption.IGNORE_CASE) to "Hunter Destroyer",
+        Regex("Marathon Cruiser", RegexOption.IGNORE_CASE) to "Heavy Cruiser",
+        Regex("Epoch Carrier", RegexOption.IGNORE_CASE) to "Carrier",
+        Regex("Phoenix Support Ship", RegexOption.IGNORE_CASE) to "Colony Support Ship",
+        Regex("Phoenix Support", RegexOption.IGNORE_CASE) to "Colony Support Ship",
+        Regex("Sahara Prowler", RegexOption.IGNORE_CASE) to "Stealth Frigate",
+        Regex("\\bMAC\\b") to "EC Electric Cannon",
+        Regex("Proto-Gravemind", RegexOption.IGNORE_CASE) to "Proto-Hivemind",
+        Regex("\\bGravemind\\b", RegexOption.IGNORE_CASE) to "Hivemind",
+        Regex("Infection Form", RegexOption.IGNORE_CASE) to "Parasite Pod",
+        Regex("Combat Form", RegexOption.IGNORE_CASE) to "Infected Host",
+        Regex("Carrier Form", RegexOption.IGNORE_CASE) to "Spore Carrier",
+        Regex("Pure Form", RegexOption.IGNORE_CASE) to "Evolved Form",
+        Regex("\\bJuggernaut\\b", RegexOption.IGNORE_CASE) to "Siege Form",
+        Regex("\\bFlood\\b") to "Hunger",
+        Regex("\\bflood\\b") to "hunger",
+    )
+
+    fun normalizeLegacyDisplayText(raw: String): String {
+        var out = raw
+        for ((pattern, replacement) in LEGACY_REPLACEMENTS) {
+            out = pattern.replace(out, replacement)
+        }
+        return out
+    }
+
     data class PersistedSectorData(
         val id: String,
         val entities: List<SimEntity>,
@@ -215,7 +284,7 @@ object GameSaveCodec {
             orbitalSupportCooldownSec = root.getDouble("orbitalSupportCooldownSec").toFloat(),
             cityHelpAlertCooldownSec = root.getDouble("cityHelpAlertCooldownSec").toFloat(),
             cityHelpAlertActive = root.getBoolean("cityHelpAlertActive"),
-            fleetCargoPreview = root.optString("fleetCargoPreview").takeIf { it.isNotEmpty() },
+            fleetCargoPreview = root.optString("fleetCargoPreview").takeIf { it.isNotEmpty() }?.let(::normalizeLegacyDisplayText),
             civilianSpawnTimerSec = root.optDouble("civilianSpawnTimerSec", 0.0).toFloat(),
             playerSpaceVehicles = root.getInt("playerSpaceVehicles"),
             fleetSpriteIds = fleetSprites,
@@ -399,7 +468,7 @@ object GameSaveCodec {
                     id = o.getInt("id"),
                     simTimeSec = o.getDouble("simTimeSec").toFloat(),
                     tag = o.getString("tag"),
-                    message = o.getString("message"),
+                    message = normalizeLegacyDisplayText(o.getString("message")),
                     isFlood = o.getBoolean("isFlood"),
                     isAlert = o.getBoolean("isAlert"),
                 ),
@@ -446,7 +515,7 @@ object GameSaveCodec {
             add(
                 StrategicLocation(
                     id = o.getString("id"),
-                    name = o.getString("name"),
+                    name = normalizeLegacyDisplayText(o.getString("name")),
                     biome = LocationBiome.valueOf(o.getString("biome")),
                     x = o.getDouble("x").toFloat(),
                     y = o.getDouble("y").toFloat(),
@@ -457,13 +526,13 @@ object GameSaveCodec {
                     floodNests = o.getInt("floodNests"),
                     hasPlayerBase = o.getBoolean("hasPlayerBase"),
                     hasAlert = o.getBoolean("hasAlert"),
-                    alertText = o.optString("alertText").takeIf { it.isNotEmpty() },
+                    alertText = o.optString("alertText").takeIf { it.isNotEmpty() }?.let(::normalizeLegacyDisplayText),
                     isStartingSector = o.getBoolean("isStartingSector"),
                     orbitalDefenseHp = o.getDouble("orbitalDefenseHp").toFloat(),
                     orbitalDefenseMaxHp = o.getDouble("orbitalDefenseMaxHp").toFloat(),
                     orbitalAttackCooldown = o.getDouble("orbitalAttackCooldown").toFloat(),
-                    maxBaseLabel = o.optString("maxBaseLabel", "Max Base +1"),
-                    tradeoffNote = o.optString("tradeoffNote", "Balanced colony terrain"),
+                    maxBaseLabel = normalizeLegacyDisplayText(o.optString("maxBaseLabel", "Max Base +1")),
+                    tradeoffNote = normalizeLegacyDisplayText(o.optString("tradeoffNote", "Balanced colony terrain")),
                     rallyX = o.getDouble("rallyX").toFloat(),
                     rallyY = o.getDouble("rallyY").toFloat(),
                     floodDiscovered = o.getBoolean("floodDiscovered"),
@@ -523,12 +592,15 @@ object GameSaveCodec {
     private fun decodeSpaceActors(arr: JSONArray): List<SpaceActor> = buildList {
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val rawKind = o.getString("kind")
+            // Build 1.0.24: Skip legacy fake CIVILIAN_CONVOY entries cleanly (zero cargo/bonus)
+            if (rawKind == "CIVILIAN_CONVOY") continue
             add(
                 SpaceActor(
                     id = o.getInt("id"),
-                    kind = SpaceActorKind.valueOf(o.getString("kind")),
+                    kind = SpaceActorKind.valueOf(rawKind),
                     faction = Faction.valueOf(o.getString("faction")),
-                    label = o.getString("label"),
+                    label = normalizeLegacyDisplayText(o.getString("label")),
                     x = o.getDouble("x").toFloat(),
                     y = o.getDouble("y").toFloat(),
                     originId = o.getString("originId"),
@@ -536,7 +608,7 @@ object GameSaveCodec {
                     progress = o.getDouble("progress").toFloat(),
                     spriteId = o.optString("spriteId").takeIf { it.isNotEmpty() }?.let { UnitSpriteId.valueOf(it) },
                     strikePower = o.getInt("strikePower"),
-                    cargoSummary = o.optString("cargoSummary").takeIf { it.isNotEmpty() },
+                    cargoSummary = o.optString("cargoSummary").takeIf { it.isNotEmpty() }?.let(::normalizeLegacyDisplayText),
                     selected = o.getBoolean("selected"),
                     hp = o.getDouble("hp").toFloat(),
                     maxHp = o.getDouble("maxHp").toFloat(),
@@ -587,7 +659,7 @@ object GameSaveCodec {
                 SpaceAlert(
                     id = o.getInt("id"),
                     locationId = o.getString("locationId"),
-                    message = o.getString("message"),
+                    message = normalizeLegacyDisplayText(o.getString("message")),
                     isFlood = o.getBoolean("isFlood"),
                 ),
             )

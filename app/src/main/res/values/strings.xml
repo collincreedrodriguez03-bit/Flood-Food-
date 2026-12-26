@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">Void Hunger</string>
-    <string name="badge_slice_one">BUILD 1.0.23</string>
+    <string name="badge_slice_one">BUILD 1.0.24</string>
     <string name="badge_placeholder_tuning">PLACEHOLDER TUNING</string>
-    <string name="action_play_slice">DEPLOY BUILD 1.0.23</string>
+    <string name="action_play_slice">DEPLOY BUILD 1.0.24</string>
     <string name="action_continue_save">CONTINUE SAVE</string>
     <string name="action_save_game">SAVE GAME</string>
     <string name="action_sprite_sheet">SPRITE SHEET (54+9)</string>
@@ -31,7 +31,7 @@
     <string name="menu_btn_how_to_play">HOW TO PLAY</string>
     <string name="menu_btn_unit_index">UNIT INDEX</string>
     <string name="menu_btn_settings">SETTINGS</string>
-    <string name="menu_version_label">Build 1.0.23</string>
+    <string name="menu_version_label">Build 1.0.24</string>
     <string name="menu_tagline_prefix">Protect the food.</string>
     <string name="menu_tagline_accent">Starve the Hunger.</string>
 </resources>

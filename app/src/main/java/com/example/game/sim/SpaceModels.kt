@@ -45,7 +45,6 @@ enum class InfestationThird(val label: String, val rangeLabel: String, val behav
 enum class SpaceActorKind(val label: String) {
     UNSC_ESCORT("Escort"),
     UNSC_TRANSPORT("Transport"),
-    CIVILIAN_CONVOY("Convoy"),
     FLOOD_POD("Spore Pod"),
     FLOOD_CARRIER("Spore Carrier"),
     FLOOD_INFECTED_SHIP("Infected Ship"),

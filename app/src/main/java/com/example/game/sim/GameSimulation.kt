@@ -444,6 +444,10 @@ class GameSimulation(
         if (phase == GamePhase.MENU) phase = GamePhase.PLAYING
     }
 
+    fun pauseGame() {
+        if (phase == GamePhase.PLAYING) phase = GamePhase.PAUSED
+    }
+
     fun togglePause() {
         phase = when (phase) {
             GamePhase.PLAYING -> GamePhase.PAUSED
@@ -1621,9 +1625,29 @@ class GameSimulation(
         return count
     }
 
+    /** Build 1.0.24: Clear lock message for an active paid convoy ship. */
+    fun convoyLockReason(actor: SpaceActor): String {
+        val destName = strategicLocations.firstOrNull { it.id == actor.targetLocationId }?.name
+            ?: strategicLocations.firstOrNull { it.id == actor.targetId }?.name
+            ?: "paid destination"
+        return "CONVOY LOCKED TO ${destName.uppercase()} — REDIRECT BLOCKED"
+    }
+
+    /** Build 1.0.24: Returns lock message if any currently selected ship is a locked paid convoy. */
+    fun lockedConvoyReasonForSelected(): String? =
+        spaceActors.firstOrNull { it.alive && it.faction == Faction.UNSC && it.selected && it.isConvoyDelivery }
+            ?.let(::convoyLockReason)
+
     fun issueSpaceOrderAt(wx: Float, wy: Float, extraTapTolerance: Float = 32f): String? {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
-        if (selected.isEmpty()) return null
+        val rawSelected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (rawSelected.isEmpty()) return null
+        val lockedMsg = rawSelected.firstOrNull { it.isConvoyDelivery }?.let(::convoyLockReason)
+        val selected = rawSelected.filterNot { it.isConvoyDelivery }
+        if (selected.isEmpty()) {
+            val locked = rawSelected.first()
+            addSpaceAlert(locked.targetLocationId ?: locked.targetId, lockedMsg ?: "Convoy destination locked", isFlood = false)
+            return lockedMsg
+        }
         val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
         val ty = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
 
@@ -1642,7 +1666,7 @@ class GameSimulation(
                 s.targetY = tappedEnemy.y
             }
             spaceBursts.add(SpaceBurstEffect(tappedEnemy.x, tappedEnemy.y, 34f, 0xFFE05246L, 0.4f, 0.4f))
-            return "FLEET: ATTACK ${tappedEnemy.kind.label.uppercase()}"
+            return "FLEET: ATTACK ${tappedEnemy.kind.label.uppercase()}" + (lockedMsg?.let { " ($it)" } ?: "")
         }
 
         val tappedWorld = strategicLocations
@@ -1661,15 +1685,19 @@ class GameSimulation(
             }
             selectedLocationId = tappedWorld.id
             spaceBursts.add(SpaceBurstEffect(tappedWorld.x, tappedWorld.y, 44f, if (isHostile) 0xFFE05246L else 0xFF5FA8D3L, 0.45f, 0.45f))
-            return if (isHostile) "FLEET: ENGAGE ${tappedWorld.name.uppercase()}" else "FLEET: DOCK AT ${tappedWorld.name.uppercase()}"
+            val base = if (isHostile) "FLEET: ENGAGE ${tappedWorld.name.uppercase()}" else "FLEET: DOCK AT ${tappedWorld.name.uppercase()}"
+            return base + (lockedMsg?.let { " ($it)" } ?: "")
         }
 
         return orderSpaceMove(tx, ty)
     }
 
     fun orderSpaceMove(wx: Float, wy: Float): String {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
-        if (selected.isEmpty()) return "NO SHIPS SELECTED"
+        val rawSelected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (rawSelected.isEmpty()) return "NO SHIPS SELECTED"
+        val lockedMsg = rawSelected.firstOrNull { it.isConvoyDelivery }?.let(::convoyLockReason)
+        val selected = rawSelected.filterNot { it.isConvoyDelivery }
+        if (selected.isEmpty()) return lockedMsg ?: "CONVOY LOCKED — REDIRECT BLOCKED"
         val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
         val ty = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
         selected.forEachIndexed { idx, s ->
@@ -1683,11 +1711,11 @@ class GameSimulation(
             s.targetY = WrapMath.wrap(ty + oy, SpaceCatalog.SPACE_HEIGHT)
         }
         spaceBursts.add(SpaceBurstEffect(tx, ty, 32f, 0xFFB4CC82L, 0.4f, 0.4f))
-        return "FLEET: MOVE"
+        return "FLEET: MOVE" + (lockedMsg?.let { " ($it)" } ?: "")
     }
 
     fun orderSpaceAttackNearest(): Boolean {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         val first = selected.first()
         val enemy = spaceActors
@@ -1718,7 +1746,7 @@ class GameSimulation(
     }
 
     fun orderSpaceHold(): Boolean {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         selected.forEach { s ->
             s.orderType = SpaceOrderType.HOLD
@@ -1732,7 +1760,7 @@ class GameSimulation(
     }
 
     fun orderSpacePatrol(wx: Float, wy: Float): Boolean {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
         val ty = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
@@ -1753,7 +1781,7 @@ class GameSimulation(
     }
 
     fun orderSpaceEscort(targetActorId: Int? = null): Boolean {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         val selectedIds = selected.map { it.id }.toSet()
         val escortTarget = if (targetActorId != null) {
@@ -1774,7 +1802,7 @@ class GameSimulation(
     }
 
     fun orderSpaceDockAt(locationId: String): Boolean {
-        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         val loc = strategicLocations.firstOrNull { it.id == locationId } ?: return false
         if (selected.isEmpty()) return false
         selected.forEach { s ->
@@ -1871,14 +1899,20 @@ class GameSimulation(
         }
     }
 
-    /** Bug 27: Order escort/transport fleet to physically fly to destination in Space (no teleport). */
+    /** Bug 27 / Build 1.0.24: Order unlocked escort/transport fleet to fly to destination (locked convoys excluded). */
     fun orderFleetToLocation(locationId: String): Boolean {
         val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
-        val ships = spaceActors.filter {
+        val eligibleShips = spaceActors.filter {
             it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
                 (it.kind == SpaceActorKind.UNSC_ESCORT || it.kind == SpaceActorKind.UNSC_TRANSPORT)
         }
-        if (ships.isEmpty()) return false
+        val ships = eligibleShips.filterNot { it.isConvoyDelivery }
+        if (ships.isEmpty()) {
+            eligibleShips.firstOrNull { it.isConvoyDelivery }?.let { locked ->
+                addSpaceAlert(dest.id, convoyLockReason(locked), isFlood = false)
+            }
+            return false
+        }
         ships.forEach { s ->
             s.orderType = SpaceOrderType.DOCK
             s.targetLocationId = dest.id
@@ -1889,7 +1923,8 @@ class GameSimulation(
         }
         selectedLocationId = dest.id
         spaceBursts.add(SpaceBurstEffect(dest.x, dest.y, 44f, 0xFF5FA8D3L, 0.45f, 0.45f))
-        addSpaceAlert(dest.id, "Fleet en route to ${dest.name} — wait for arrival to land", isFlood = false)
+        val lockedNote = eligibleShips.firstOrNull { it.isConvoyDelivery }?.let { " (${convoyLockReason(it)})" }.orEmpty()
+        addSpaceAlert(dest.id, "Fleet en route to ${dest.name} — wait for arrival to land$lockedNote", isFlood = false)
         return true
     }
 
@@ -2020,44 +2055,7 @@ class GameSimulation(
         return air
     }
 
-    fun sendCivilianConvoy(targetLocationId: String): Boolean {
-        val origin = strategicLocations.firstOrNull { it.id == activeLocationId } ?: return false
-        val target = strategicLocations.firstOrNull { it.id == targetLocationId } ?: return false
-        if (origin.id == target.id) return false
-        val supCost = PlaceholderTuning.CIV_CONVOY_SUPPLY_COST
-        val crCost = PlaceholderTuning.CIV_CONVOY_CREDIT_COST
-        if (supply < supCost || credits < crCost) {
-            addSpaceAlert(target.id, "Convoy blocked: need ${supCost.toInt()} Sup / ${crCost.toInt()} Cr [PH]", isFlood = false)
-            return false
-        }
-        supply -= supCost
-        credits -= crCost
-        spaceActors.add(
-            SpaceActor(
-                id = nextSpaceActorId++,
-                kind = SpaceActorKind.CIVILIAN_CONVOY,
-                faction = Faction.UNSC,
-                label = "Civ Convoy -> ${target.name}",
-                x = origin.x,
-                y = origin.y,
-                originId = origin.id,
-                targetId = target.id,
-                progress = 0f,
-                spriteId = UnitSpriteId.CIV_FREIGHTER,
-                hp = 150f,
-                maxHp = 150f,
-                damage = 8f,
-                attackRange = 110f,
-                orderType = SpaceOrderType.DOCK,
-                targetLocationId = target.id,
-                targetX = target.x,
-                targetY = target.y,
-                speed = 92f,
-            ),
-        )
-        addSpaceAlert(target.id, "Civilian Convoy dispatched to ${target.name} (-${supCost.toInt()}S/-${crCost.toInt()}C [PH])", isFlood = false)
-        return true
-    }
+
 
     fun reinforceOrbitalDefense(targetLocationId: String): Boolean {
         syncPlayerFleetFromActors()
@@ -2092,9 +2090,17 @@ class GameSimulation(
         val transportsAtOrigin = spaceActors.filter {
             it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
                 it.kind == SpaceActorKind.UNSC_TRANSPORT &&
+                !it.isConvoyDelivery &&
                 WrapMath.distance(it.x, it.y, origin.x, origin.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
         }
         if (transportsAtOrigin.isEmpty()) {
+            val lockedConvoy = spaceActors.firstOrNull {
+                it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
+                    it.kind == SpaceActorKind.UNSC_TRANSPORT && it.isConvoyDelivery
+            }
+            if (lockedConvoy != null) {
+                return FleetActionResult(false, "${convoyLockReason(lockedConvoy)} — NO CHARGE")
+            }
             return FleetActionResult(false, "NO TRANSPORT AT ${origin.name.uppercase()} — NO CHARGE")
         }
         val carrier = transportsAtOrigin.firstOrNull { it.cargoUnits.isNotEmpty() }
@@ -2124,12 +2130,16 @@ class GameSimulation(
 
     fun sendFleetStrikeWithResult(targetLocationId: String): FleetActionResult {
         syncPlayerFleetFromActors()
-        val aliveShips = spaceActors.filter {
+        val allAliveShips = spaceActors.filter {
             it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
                 (it.kind == SpaceActorKind.UNSC_ESCORT || it.kind == SpaceActorKind.UNSC_TRANSPORT)
         }
-        if (aliveShips.isEmpty()) {
+        if (allAliveShips.isEmpty()) {
             return FleetActionResult(false, "NO FLEET IN ORBIT — 0 SHIPS ALIVE [PH]")
+        }
+        val aliveShips = allAliveShips.filterNot { it.isConvoyDelivery }
+        if (aliveShips.isEmpty()) {
+            return FleetActionResult(false, convoyLockReason(allAliveShips.first()))
         }
         if (fleetStrikeCooldownSec > 0f) {
             val sec = kotlin.math.ceil(fleetStrikeCooldownSec).toInt().coerceAtLeast(1)
@@ -2140,7 +2150,7 @@ class GameSimulation(
         if (target.id == activeLocationId && target.floodBodies == 0 && target.floodNests == 0) {
             return FleetActionResult(false, "NO HUNGER TARGETS ON ${target.name.uppercase()}")
         }
-        // Build 1.0.22: Dispatch an EXISTING real alive fleet ship — NEVER spawn a free ship!
+        // Build 1.0.22/1.0.24: Dispatch an EXISTING real unlocked fleet ship — NEVER spawn a free ship or redirect a paid convoy!
         val ship = aliveShips.firstOrNull { it.kind == SpaceActorKind.UNSC_ESCORT } ?: aliveShips.first()
         ship.orderType = SpaceOrderType.ATTACK
         ship.targetActorId = null
@@ -2540,9 +2550,6 @@ class GameSimulation(
             t.hasAlert = true
             t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Hunger World! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest (0 Mass)"
             addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
-        } else if (actor.kind == SpaceActorKind.CIVILIAN_CONVOY) {
-            // Build 1.0.22: Paid convoy arrival grants NO free Supply/Credits!
-            addSpaceAlert(t.id, "Civilian Convoy arrived at ${t.name} (paid shipment delivered — no free bonus)", isFlood = false)
         } else if (actor.kind == SpaceActorKind.UNSC_TRANSPORT) {
             // Build 1.0.23: Non-persistent transport grants NO free base, owner, defense HP, Hornet, Supply, or Credits!
             actor.isConvoyDelivery = false
@@ -3001,6 +3008,9 @@ class GameSimulation(
             }
         } ?: return FleetActionResult(false, "NO ORBITAL TRANSPORT READY TO LAND")
 
+        if (candidate.isConvoyDelivery) {
+            return FleetActionResult(false, convoyLockReason(candidate))
+        }
         val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
             ?: return FleetActionResult(false, "NO ACTIVE PLANET")
         val dist = WrapMath.distance(candidate.x, candidate.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)

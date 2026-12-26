@@ -540,7 +540,7 @@ class GameSimulationTest {
     }
 
     @Test
-    fun `orbital defense fires on flood spore pod and civilian convoy delivers supplies`() {
+    fun `orbital defense fires on flood spore pod`() {
         val sim = GameSimulation()
         sim.startGame()
         val jungle = sim.strategicLocations.first { it.id == SpaceCatalog.ID_JUNGLE }
@@ -556,22 +556,6 @@ class GameSimulationTest {
         sim.tick(0.05f)
         assertTrue("Orbital defense must damage nearby Flood spore/pod", spore.hp < hpBefore)
         assertTrue("Orbital defense must emit space battle tracer", sim.spaceTracers.isNotEmpty())
-
-        // Build 1.0.22: Civilian convoy costs real Supply/Credits [PH] and grants NO free bonus on arrival
-        val supBefore = sim.supply
-        val crBefore = sim.credits
-        assertTrue(sim.sendCivilianConvoy(SpaceCatalog.ID_FROZEN))
-        assertEquals(supBefore - PlaceholderTuning.CIV_CONVOY_SUPPLY_COST, sim.supply, 0.5f)
-        assertEquals(crBefore - PlaceholderTuning.CIV_CONVOY_CREDIT_COST, sim.credits, 0.5f)
-        val supAfterDispatch = sim.supply
-        val crAfterDispatch = sim.credits
-        repeat(320) { sim.tick(0.05f) }
-        assertTrue(
-            "Civilian convoy arrival must be logged without free +85/+35 bonus",
-            sim.spaceAlerts.any { it.message.contains("no free bonus") },
-        )
-        assertTrue("Supply should not jump by free +85 bonus", sim.supply < supAfterDispatch + 70f)
-        assertTrue("Credits should not jump by free +35 bonus", sim.credits < crAfterDispatch + 25f)
     }
 
     @Test
