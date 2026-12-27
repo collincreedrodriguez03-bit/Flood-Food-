@@ -43,7 +43,7 @@ class Build1025SafetyTruthTest {
 
     @Test
     fun item0_versionLabelsAllSyncedTo1025AndOverlaysConsumeTouches() {
-        assertEquals("Build 1.0.27", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.28", PlaceholderTuning.BUILD_VERSION)
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
         val gradle = (File("build.gradle.kts").takeIf { it.exists() } ?: File("app/build.gradle.kts")).readText()
         val strings = (File("src/main/res/values/strings.xml").takeIf { it.exists() } ?: File("app/src/main/res/values/strings.xml")).readText()
@@ -53,12 +53,12 @@ class Build1025SafetyTruthTest {
         val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
         val settings = (File("src/main/java/com/example/ui/SettingsDialog.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/SettingsDialog.kt")).readText()
 
-        assertTrue(gradle.contains("""versionName = "1.0.27""""))
-        assertTrue(gradle.contains("versionCode = 1027"))
-        assertTrue(strings.contains("BUILD 1.0.27"))
-        assertTrue(strings.contains("Build 1.0.27"))
-        assertTrue(readme.contains("Build 1.0.27") && readme.contains("versionCode = 1027"))
-        assertTrue(metadata.contains("Build 1.0.27"))
+        assertTrue(gradle.contains("""versionName = "1.0.28""""))
+        assertTrue(gradle.contains("versionCode = 1028"))
+        assertTrue(strings.contains("BUILD 1.0.28"))
+        assertTrue(strings.contains("Build 1.0.28"))
+        assertTrue(readme.contains("Build 1.0.28") && readme.contains("versionCode = 1028"))
+        assertTrue(metadata.contains("Build 1.0.28"))
 
         // Zero stale 1.0.23/1.0.24/1.0.25 active labels
         listOf(gradle, strings, metadata).forEach { content ->

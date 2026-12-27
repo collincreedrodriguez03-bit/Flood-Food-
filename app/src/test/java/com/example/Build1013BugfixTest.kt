@@ -54,9 +54,11 @@ class Build1013BugfixTest {
         // Confirm separate HUD/order design in source
         val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() }
             ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
+        val topBar = (File("src/main/java/com/example/ui/HudTopBar.kt").takeIf { it.exists() }
+            ?: File("app/src/main/java/com/example/ui/HudTopBar.kt")).readText()
         assertTrue("Orbital button must live in primary dock with testTag", hud.contains("""testTag = "cmd_orbital_support""""))
         assertTrue("Separate Embark button must exist", hud.contains("""testTag = "cmd_embark""""))
-        assertTrue("Orbital targeting banner must have explicit Cancel button", hud.contains("""testTag("orbital_cancel_button")"""))
+        assertTrue("Orbital targeting banner must have explicit Cancel button", topBar.contains("""testTag("orbital_cancel_button")"""))
         assertTrue("OrderType.EMBARK must exist separately", OrderType.entries.contains(OrderType.EMBARK))
     }
 

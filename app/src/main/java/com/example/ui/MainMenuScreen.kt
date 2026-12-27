@@ -38,7 +38,7 @@ import com.example.ui.theme.MenuSpaceDeep
 import com.example.ui.theme.MenuTealBright
 
 /**
- * Static Main Menu — Build 1.0.27
+ * Static Main Menu — Build 1.0.28
  * Renders the exact attached Void Hunger 16:9 pixel-art menu target (`bg_void_hunger_menu.png`)
  * with crisp aspect-ratio lock, dynamic live version badge (`BuildInfo.displayVersion`),
  * and interactive hitboxes aligned precisely to the 5 buttons:

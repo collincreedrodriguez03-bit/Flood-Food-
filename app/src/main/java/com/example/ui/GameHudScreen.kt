@@ -7,18 +7,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -66,13 +75,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -195,15 +207,26 @@ fun GameHudScreen(
     val inSpace = state.viewLayer == ViewLayer.SPACE
     val activeMode = if (inSpace) state.spaceMode else state.mode
     val hasUnitOrShipSelection = if (inSpace) snap.spaceState.selectedSpaceCount > 0 else snap.selectedMovableCount > 0
-    val infColor = when {
-        !snap.floodDiscovered -> UnscOliveBright
-        snap.effectiveFloodStage == FloodStage.FERAL -> UnscOliveBright
-        snap.effectiveFloodStage == FloodStage.HIVE -> AlertAmber
-        else -> AlertRed
-    }
     var showInfestationHelp by remember { mutableStateOf(false) }
+    var isStatusDrawerOpen by rememberSaveable { mutableStateOf(false) }
+    var dismissedToastTick by remember { mutableIntStateOf(-1) }
+    val layoutDirection = LocalLayoutDirection.current
+    val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
 
-    Box(modifier = modifier.fillMaxSize().background(VoidSlate)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(VoidSlate)) {
+        val (usableWidthDp, usableHeightDp) = HudTokens.usableWindowDp(
+            totalWidthDp = maxWidth.value,
+            totalHeightDp = maxHeight.value,
+            leftInsetDp = safeInsets.calculateStartPadding(layoutDirection).value,
+            rightInsetDp = safeInsets.calculateEndPadding(layoutDirection).value,
+            topInsetDp = safeInsets.calculateTopPadding().value,
+            bottomInsetDp = safeInsets.calculateBottomPadding().value,
+        )
+        val topBarPlan = remember(usableWidthDp, usableHeightDp) {
+            HudTokens.planTopBar(usableWidthDp, usableHeightDp)
+        }
+        val topBarClearance = HudTokens.topBarClearance(topBarPlan.windowClass)
+
         // --- Layer 0: Full-bleed Planet Box Arena OR Wrapped 4-World Space Map ---
         if (!inSpace) {
             BattlefieldCanvas(
@@ -235,6 +258,7 @@ fun GameHudScreen(
                 showInfoCard = state.showSpaceInfoCard,
                 showDestPanel = state.showSpaceDestPanel,
                 showEventLog = state.showEventLog,
+                topBarClearance = topBarClearance,
                 onToggleInfoCard = onToggleObjectiveCard,
                 onToggleDestPanel = onToggleSpaceDestPanel,
                 onCloseDestPanel = onCloseSpaceDestPanel,
@@ -255,240 +279,71 @@ fun GameHudScreen(
             )
         }
 
-        // --- Shared Slim Top Resource & Infestation Bar (Planet + Space identical!) ---
-        Surface(
-            color = HudScrim,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .border(0.75.dp, MetalBorder),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .displayCutoutPadding()
-                    .heightIn(min = 50.dp)
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f).padding(end = 6.dp),
-                ) {
-                    IconButton(onClick = onBackClick, modifier = Modifier.testTag("hud_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
-                    }
-
-                    Column(modifier = Modifier.padding(end = 10.dp)) {
-                        Text(
-                            text = "Void Hunger",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            text = BuildInfo.displayVersion,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = UnscOliveBright,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LogisticsPill("SUP", "${snap.supply}", AlertAmber, a11yLabel = "Supply ${snap.supply}, builds structures and basic units")
-                        LogisticsPill("CR*", "${snap.credits}", AlertAmber, a11yLabel = "Credits placeholder ${snap.credits}, elites and headquarters only")
-                        LogisticsPill(
-                            "L.PWR",
-                            "${snap.powerUsed}/${snap.powerProduced}",
-                            if (snap.powerUsed <= snap.powerProduced) PassiveBlue else AlertRed,
-                            a11yLabel = "Local ${snap.activeSectorName} power cap used ${snap.powerUsed} of ${snap.powerProduced}",
-                        )
-                        LogisticsPill(
-                            "CIV",
-                            "${snap.unscCivilians}/${snap.civilianCap} • ${snap.unscIdleCivilians} idle • ${snap.unscAssignedCivilians} work",
-                            UnscOliveBright,
-                            a11yLabel = "Galaxy civilians ${snap.unscCivilians} of ${snap.civilianCap}, ${snap.unscIdleCivilians} idle, ${snap.unscAssignedCivilians} working, spawn every ${snap.civSpawnIntervalSec.toInt()} seconds placeholder",
-                        )
-                        LogisticsPill(
-                            "SPN*",
-                            "${snap.civSpawnIntervalSec.toInt()}s",
-                            PassiveBlue,
-                            a11yLabel = "Civilian spawn interval ${snap.civSpawnIntervalSec.toInt()} seconds placeholder, 45 minus 3 per Habitat minimum 20",
-                        )
-                        LogisticsPill(
-                            "GLB",
-                            if (snap.floodDiscovered) "${snap.globalInfestationPercent}%" else "?%",
-                            infColor,
-                            onClick = { showInfestationHelp = true },
-                            a11yLabel = if (snap.floodDiscovered) {
-                                "Global infestation ${snap.globalInfestationPercent} percent, stage ${snap.effectiveFloodStage.label}. Tap to explain."
-                            } else {
-                                "Global infestation unscanned. Tap to explain."
-                            },
-                            testTag = "hud_global_inf_pill",
-                        )
-                        LogisticsPill(
-                            "LOC",
-                            "${snap.infestationPercent}%",
-                            if (snap.infestationPercent > 0) FloodToxic else UnscOliveBright,
-                            onClick = { showInfestationHelp = true },
-                            a11yLabel = "Local ${snap.activeSectorName} infestation ${snap.infestationPercent} percent. Tap to explain.",
-                            testTag = "hud_local_inf_pill",
-                        )
-                        LogisticsPill(
-                            if (inSpace) "FLEET" else "ARMY",
-                            if (inSpace) "${snap.spaceState.playerSpaceVehicles}" else "${snap.unscArmyCount}",
-                            UnscOliveBright,
-                            a11yLabel = if (inSpace) "Fleet ships ${snap.spaceState.playerSpaceVehicles}" else "Army units ${snap.unscArmyCount}",
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DockActionChip(
-                        label = "LOG",
-                        icon = Icons.Filled.List,
-                        selected = state.showEventLog,
-                        onClick = onToggleEventLog,
-                        testTag = "hud_events_button",
-                    )
-                    DockActionChip(
-                        label = if (inSpace) "PLANET" else "SPACE",
-                        icon = if (inSpace) Icons.Filled.Public else Icons.Filled.RocketLaunch,
-                        selected = inSpace,
-                        onClick = onToggleSpaceView,
-                        testTag = "hud_space_toggle",
-                    )
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("hud_settings_button")) {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.cd_open_settings),
-                            tint = if (state.developerModeEnabled) AlertAmber else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    IconButton(onClick = onTogglePause, modifier = Modifier.testTag("hud_pause_button")) {
-                        Icon(
-                            if (snap.phase == GamePhase.PAUSED) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                            contentDescription = stringResource(R.string.cd_toggle_pause),
-                            tint = if (snap.phase == GamePhase.PAUSED) AlertAmber else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-        }
-
-        // --- Floating Order Feedback Toast (bounded so it never covers corner panels) ---
-        AnimatedVisibility(
-            visible = state.orderToast != null,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(top = if (!inSpace && state.mode == InteractionMode.ORBITAL_SUPPORT) 114.dp else 60.dp),
-        ) {
-            Surface(
-                color = HudScrimStrong,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .widthIn(max = 310.dp)
-                    .border(1.dp, UnscOliveBright.copy(alpha = 0.7f), MaterialTheme.shapes.small),
-            ) {
-                Text(
-                    text = state.orderToast.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = UnscOliveBright,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
-        }
-
-        // --- Bug 44: Dedicated Orbital Salvo Targeting Banner (distinct from Embark!) ---
-        AnimatedVisibility(
-            visible = !inSpace && state.mode == InteractionMode.ORBITAL_SUPPORT,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(top = 58.dp),
-        ) {
-            val secLeft = kotlin.math.ceil(state.orbitalTargetingRemainingSec).toInt().coerceAtLeast(1)
-            Surface(
-                color = Color(0xEE0E1A22),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .border(1.5.dp, PassiveBlue, MaterialTheme.shapes.small)
-                    .testTag("orbital_targeting_banner"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.Filled.RocketLaunch, contentDescription = null, tint = PassiveBlue, modifier = Modifier.size(18.dp))
-                    Column {
-                        Text(
-                            text = "ORBITAL SALVO · ${secLeft}s [PH]",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = PassiveBlue,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "Tap inside arena to fire · Radius ${snap.orbitalBlastRadius.toInt()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onCancelOrbitalSupport,
-                        modifier = Modifier.height(48.dp).testTag("orbital_cancel_button"),
-                    ) {
-                        Text("Cancel", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
-                    }
-                }
-            }
-        }
-
-        // --- Bug 44: Crash Guard Recovery Banner ---
-        AnimatedVisibility(
-            visible = state.crashRecoveryNotice != null,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(top = 112.dp),
-        ) {
-            Surface(
-                color = Color(0xEE2B1614),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier
-                    .border(1.5.dp, AlertRed, MaterialTheme.shapes.small)
-                    .testTag("crash_recovery_banner"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Filled.Warning, contentDescription = null, tint = AlertRed, modifier = Modifier.size(18.dp))
+        // --- Shared Single-Row Top Bar (Build 1.0.28 Foundation + HudTokens) ---
+        HudTopBar(
+            state = state,
+            inSpace = inSpace,
+            plan = topBarPlan,
+            isStatusDrawerOpen = isStatusDrawerOpen,
+            onToggleStatusDrawer = { isStatusDrawerOpen = !isStatusDrawerOpen },
+            onBackClick = onBackClick,
+            onToggleEventLog = onToggleEventLog,
+            onToggleSpaceView = onToggleSpaceView,
+            onCycleSpeed = onCycleSpeed,
+            onOpenSettings = onOpenSettings,
+            onTogglePause = onTogglePause,
+            onOpenInfestationHelp = { showInfestationHelp = true },
+            titleContent = {
+                Column(modifier = Modifier.padding(end = 6.dp)) {
                     Text(
-                        text = state.crashRecoveryNotice.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        text = "Void Hunger",
+                        fontSize = HudTokens.TEXT_SECONDARY_SIZE,
+                        lineHeight = HudTokens.TEXT_SECONDARY_SIZE,
+                        fontWeight = FontWeight.Bold,
+                        color = HudTokens.TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    OutlinedButton(onClick = onDismissCrashNotice, modifier = Modifier.height(48.dp)) {
-                        Text("OK", style = MaterialTheme.typography.labelSmall)
-                    }
+                    Text(
+                        text = BuildInfo.displayVersion,
+                        fontSize = HudTokens.TEXT_MIN_SIZE,
+                        lineHeight = HudTokens.TEXT_MIN_SIZE,
+                        color = HudTokens.BorderAccentTeal,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
-            }
-        }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // --- Single Overflow & Exact-Value Status Drawer ---
+        HudStatusDrawer(
+            visible = isStatusDrawerOpen,
+            state = state,
+            inSpace = inSpace,
+            plan = topBarPlan,
+            topBarClearance = topBarClearance,
+            usableHeightDp = usableHeightDp,
+            onClose = { isStatusDrawerOpen = false },
+            onToggleEventLog = onToggleEventLog,
+            onOpenSettings = onOpenSettings,
+            onBackClick = onBackClick,
+            onOpenInfestationHelp = { showInfestationHelp = true },
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
+
+        // --- Sequential Alert / Toast Stack (strictly below top bar, never overlapping) ---
+        HudAlertStack(
+            state = state,
+            inSpace = inSpace,
+            topBarClearance = topBarClearance,
+            dismissedToastTick = dismissedToastTick,
+            onDismissToast = { tick -> dismissedToastTick = tick },
+            onCancelOrbitalSupport = onCancelOrbitalSupport,
+            onDismissCrashNotice = onDismissCrashNotice,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         // --- Planet Collapsible Corner Overlays (Objective & Minimap) ---
         if (!inSpace) {
@@ -496,8 +351,8 @@ fun GameHudScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .displayCutoutPadding()
-                        .padding(top = 60.dp, start = 8.dp),
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(top = topBarClearance, start = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     FilterChip(
@@ -633,8 +488,8 @@ fun GameHudScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .displayCutoutPadding()
-                    .padding(top = 60.dp, end = 8.dp),
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(top = topBarClearance, end = 8.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1016,8 +871,8 @@ fun GameHudScreen(
             visible = state.showEventLog,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .displayCutoutPadding()
-                .padding(top = 60.dp, start = 8.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(top = topBarClearance, start = 8.dp),
         ) {
             Surface(
                 color = HudScrimStrong,
@@ -1402,35 +1257,6 @@ private fun DockActionChip(
             }
             .testTag(testTag),
     )
-}
-
-@Composable
-private fun LogisticsPill(
-    label: String,
-    value: String,
-    color: Color,
-    onClick: (() -> Unit)? = null,
-    a11yLabel: String = "$label $value",
-    testTag: String? = null,
-) {
-    var mod: Modifier = Modifier.semantics(mergeDescendants = true) {
-        contentDescription = a11yLabel
-    }
-    if (testTag != null) mod = mod.testTag(testTag)
-    if (onClick != null) {
-        mod = mod
-            .heightIn(min = DOCK_MIN_TOUCH_DP.dp)
-            .clickable(onClickLabel = "Explain infestation metrics", onClick = onClick)
-            .padding(horizontal = 4.dp)
-    }
-    Column(
-        modifier = mod,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-        Text(value, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = color, maxLines = 1, softWrap = false)
-    }
 }
 
 @Composable

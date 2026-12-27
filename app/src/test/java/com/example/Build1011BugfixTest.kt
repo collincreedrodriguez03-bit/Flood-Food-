@@ -25,16 +25,16 @@ class Build1011BugfixTest {
 
     @Test
     fun bug21_everyVersionLabelSyncedTo1011() {
-        assertEquals("Build 1.0.27", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.28", PlaceholderTuning.BUILD_VERSION)
 
         val gradle = (File("build.gradle.kts").takeIf { it.exists() } ?: File("app/build.gradle.kts")).readText()
-        assertTrue("versionName must be 1.0.27", gradle.contains("""versionName = "1.0.27""""))
-        assertTrue("versionCode must be 1027", gradle.contains("versionCode = 1027"))
+        assertTrue("versionName must be 1.0.28", gradle.contains("""versionName = "1.0.28""""))
+        assertTrue("versionCode must be 1028", gradle.contains("versionCode = 1028"))
 
         val strings = (File("src/main/res/values/strings.xml").takeIf { it.exists() } ?: File("app/src/main/res/values/strings.xml")).readText()
-        assertTrue("strings.xml badge must be BUILD 1.0.27", strings.contains("BUILD 1.0.27"))
-        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.27", strings.contains("DEPLOY BUILD 1.0.27"))
-        assertTrue("strings.xml menu version must be Build 1.0.27", strings.contains("Build 1.0.27"))
+        assertTrue("strings.xml badge must be BUILD 1.0.28", strings.contains("BUILD 1.0.28"))
+        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.28", strings.contains("DEPLOY BUILD 1.0.28"))
+        assertTrue("strings.xml menu version must be Build 1.0.28", strings.contains("Build 1.0.28"))
 
         val menu = (File("src/main/java/com/example/ui/MainMenuScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/MainMenuScreen.kt")).readText()
         assertTrue("MainMenuScreen must render live BuildInfo.displayVersion", menu.contains("text = BuildInfo.displayVersion"))
@@ -44,11 +44,11 @@ class Build1011BugfixTest {
 
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
         val readme = File(rootDir, "README.md").readText()
-        assertTrue("README.md must list Build 1.0.27", readme.contains("Build 1.0.27"))
-        assertTrue("README.md must list versionCode = 1027", readme.contains("versionCode = 1027"))
+        assertTrue("README.md must list Build 1.0.28", readme.contains("Build 1.0.28"))
+        assertTrue("README.md must list versionCode = 1028", readme.contains("versionCode = 1028"))
 
         val metadata = File(rootDir, "metadata.json").readText()
-        assertTrue("metadata.json description must show Build 1.0.27", metadata.contains("Build 1.0.27"))
+        assertTrue("metadata.json description must show Build 1.0.28", metadata.contains("Build 1.0.28"))
         assertTrue("metadata.json must keep MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API", metadata.contains("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"))
     }
 
@@ -117,10 +117,11 @@ class Build1011BugfixTest {
         assertTrue("Dock min touch target >= 48dp", DOCK_MIN_TOUCH_DP >= 48)
         val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() }
             ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
+        val topBar = (File("src/main/java/com/example/ui/HudTopBar.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/HudTopBar.kt")).readText()
         assertTrue("DockActionChip must expose selected semantics", hud.contains("this.selected = selected"))
         assertTrue("DockActionChip must use non-color-only check indicator", hud.contains("if (selected) Icons.Filled.Check else icon"))
-        assertTrue("Top bar pills must separate GLB and LOC", hud.contains(""""GLB"""") && hud.contains(""""LOC""""))
-        assertFalse("Ambiguous bare INF top-bar pill must be replaced", hud.contains("""LogisticsPill("INF""""))
+        assertTrue("Top bar pills must separate GLB and LOC", topBar.contains(""""GLB"""") && topBar.contains(""""LOC""""))
+        assertFalse("Ambiguous bare INF top-bar pill must be replaced", hud.contains("""LogisticsPill("INF"""") || topBar.contains("""label = "INF""""))
 
         val panels = (File("src/main/java/com/example/ui/HudPanels.kt").takeIf { it.exists() }
             ?: File("app/src/main/java/com/example/ui/HudPanels.kt")).readText()

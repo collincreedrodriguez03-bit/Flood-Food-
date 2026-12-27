@@ -14,15 +14,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.game.render.SpaceControlsMath
 import com.example.game.render.SpaceMapCanvas
@@ -116,6 +122,7 @@ fun SpaceOverlayHud(
     showInfoCard: Boolean = false,
     showDestPanel: Boolean = false,
     showEventLog: Boolean = false,
+    topBarClearance: Dp = HudTokens.topBarClearance(HudWindowClass.COMPACT),
     onToggleInfoCard: () -> Unit = {},
     onToggleDestPanel: () -> Unit = {},
     onCloseDestPanel: () -> Unit = {},
@@ -162,8 +169,8 @@ fun SpaceOverlayHud(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .displayCutoutPadding()
-                    .padding(top = 60.dp, start = 8.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(top = topBarClearance, start = 8.dp)
                     .blockMapPassThrough(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -252,8 +259,8 @@ fun SpaceOverlayHud(
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .displayCutoutPadding()
-                .padding(top = 60.dp, end = 8.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(top = topBarClearance, end = 8.dp)
                 .blockMapPassThrough(),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp),

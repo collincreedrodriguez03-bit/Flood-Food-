@@ -293,14 +293,17 @@ class Build1021EconomyDemolishTest {
         assertTrue(ref.contains("45s base"))
         assertTrue(ref.contains("Rifle Squad, Gun Buggy, Attack VTOL = 0 Cr"))
 
-        val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() }
-            ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
-        val supIdx = hud.indexOf("""LogisticsPill("SUP"""")
-        val crIdx = hud.indexOf("""LogisticsPill("CR*"""")
-        val lpwrIdx = hud.indexOf(""""L.PWR"""")
-        val civIdx = hud.indexOf(""""CIV"""")
-        val spnIdx = hud.indexOf(""""SPN*"""")
+        val topBar = (File("src/main/java/com/example/ui/HudTopBar.kt").takeIf { it.exists() }
+            ?: File("app/src/main/java/com/example/ui/HudTopBar.kt")).readText()
+        val tokens = (File("src/main/java/com/example/ui/HudTokens.kt").takeIf { it.exists() }
+            ?: File("app/src/main/java/com/example/ui/HudTokens.kt")).readText()
+        val supIdx = topBar.indexOf(""""SUP"""")
+        val crIdx = topBar.indexOf(""""CR*"""")
+        val lpwrIdx = topBar.indexOf(""""L.PWR"""")
+        val civIdx = topBar.indexOf(""""CIV"""")
+        val spnIdx = topBar.indexOf(""""SPN*"""")
         assertTrue("Top bar order must be SUP, CR*, L.PWR, CIV, SPN*", supIdx in 0 until crIdx && crIdx < lpwrIdx && lpwrIdx < civIdx && civIdx < spnIdx)
+        assertTrue("HudTokens must preserve SUP, CR*, POWER, CIVILIANS, CIV_SPAWN order", tokens.contains("TopBarMetric.SUPPLY") && tokens.contains("TopBarMetric.CIV_SPAWN"))
     }
 
     @Test

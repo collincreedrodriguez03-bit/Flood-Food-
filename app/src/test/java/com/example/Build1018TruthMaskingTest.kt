@@ -101,7 +101,9 @@ class Build1018TruthMaskingTest {
     fun uiMaskingGuardrails_hideUnscannedGlobalStageMassOwnerDefAndFixRingObjective() {
         val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() }
             ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
-        assertTrue("GLB pill must show ?% before discovery", hud.contains("""if (snap.floodDiscovered) "${'$'}{snap.globalInfestationPercent}%" else "?%""""))
+        val topBar = (File("src/main/java/com/example/ui/HudTopBar.kt").takeIf { it.exists() }
+            ?: File("app/src/main/java/com/example/ui/HudTopBar.kt")).readText()
+        assertTrue("GLB pill must show ?% before discovery", topBar.contains("""if (snap.floodDiscovered) "${'$'}{snap.globalInfestationPercent}%" else "?%""""))
         assertTrue("Popup must mask Global % before discovery", hud.contains("?% (unscanned)"))
         assertTrue("Popup must mask Flood Mass before discovery", hud.contains("Masked (unscanned)"))
         assertTrue("Popup must mask Stage Third before discovery", hud.contains("? (Unscanned)"))
