@@ -3,10 +3,13 @@ package com.example.game
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.render.SpaceControlsMath
+import com.example.game.render.ViewportMath
 import com.example.game.sim.ArenaMath
 import com.example.game.sim.BuildInfo
 import com.example.game.sim.BuildGhostState
 import com.example.game.sim.BuildingType
+import com.example.game.sim.Faction
 import com.example.game.sim.GamePhase
 import com.example.game.sim.GameSimulation
 import com.example.game.sim.InteractionMode
@@ -15,6 +18,7 @@ import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
 import com.example.game.sim.SafeSaveWriter
 import com.example.game.sim.SimSnapshot
+import com.example.game.sim.SpaceActorKind
 import com.example.game.sim.SpaceCatalog
 import com.example.game.sim.WrapMath
 import kotlinx.coroutines.CancellationException
@@ -59,6 +63,7 @@ data class GameUiState(
     val camera: CameraState = CameraState(),
     val spaceCameraX: Float = SpaceCatalog.SPACE_WIDTH * 0.5f, // WRAPPED Space camera X
     val spaceCameraY: Float = SpaceCatalog.SPACE_HEIGHT * 0.5f, // WRAPPED Space camera Y
+    val spaceZoom: Float = SpaceControlsMath.SPACE_ZOOM_DEFAULT, // Build 1.0.27: wrapped Space zoom [PH]
     val speedMultiplier: Float = 1f,
     val mode: InteractionMode = InteractionMode.COMMAND,
     val spaceMode: InteractionMode = InteractionMode.COMMAND,
@@ -552,14 +557,142 @@ class GameViewModel : ViewModel() {
         _uiState.update { it.copy(showSpaceDestPanel = !it.showSpaceDestPanel) }
     }
 
+    fun collapseSpaceDestPanel() {
+        _uiState.update { it.copy(showSpaceDestPanel = false) }
+    }
+
     fun closeSpaceDestPanel() {
+        // Build 1.0.27: Close/collapse keeps selectedLocationId highlighted and selected.
         _uiState.update { it.copy(showSpaceDestPanel = false) }
     }
 
     fun selectSpaceLocation(locationId: String) {
         if (!isGameplayInputAllowed()) return
         sim.selectStrategicLocation(locationId)
-        _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
+        // Build 1.0.27: Selecting a planet starts panel collapsed so center map stays open.
+        _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
+    }
+
+    /**
+     * Build 1.0.27: Primary screen-space Space tap entry point.
+     * - Hit-tests friendly (and enemy) ships using a strict 48.dp diameter invisible target
+     *   in screen space with camera pan + zoom applied.
+     * - Empty taps beyond every target never snap to a distant ship.
+     * - Fleet selected + tap planet = travel/engage order, destination highlighted, panel stays collapsed.
+     * - No fleet selected + tap planet = inspect only (panel collapsed), no order issued.
+     */
+    fun onSpaceTapScreen(
+        screenX: Float,
+        screenY: Float,
+        canvasWidth: Float,
+        canvasHeight: Float,
+        density: Float,
+    ) = safeSimCall("space_tap_screen") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
+        if (!screenX.isFinite() || !screenY.isFinite() || canvasWidth <= 0f || canvasHeight <= 0f) {
+            return@safeSimCall
+        }
+        val state = _uiState.value
+        val vp = ViewportMath.computeSpaceViewport(
+            canvasWidth = canvasWidth,
+            canvasHeight = canvasHeight,
+            worldWidth = SpaceCatalog.SPACE_WIDTH,
+            worldHeight = SpaceCatalog.SPACE_HEIGHT,
+            cameraX = state.spaceCameraX,
+            cameraY = state.spaceCameraY,
+            zoom = state.spaceZoom,
+        )
+        val wx = vp.screenToWorldX(screenX)
+        val wy = vp.screenToWorldY(screenY)
+        if (state.developerModeEnabled) {
+            _uiState.update { it.copy(lastTouchWorld = wx to wy) }
+        }
+
+        when (state.spaceMode) {
+            InteractionMode.PATROL -> {
+                if (sim.orderSpacePatrol(wx, wy)) {
+                    showToast("FLEET: PATROL SET" + (sim.lockedConvoyReasonForSelected()?.let { " ($it)" } ?: ""))
+                } else {
+                    sim.lockedConvoyReasonForSelected()?.let(::showToast)
+                }
+                _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                return@safeSimCall
+            }
+            InteractionMode.SET_RALLY -> {
+                val locId = sim.selectedLocationId ?: sim.activeLocationId
+                if (sim.setSpaceRallyPoint(locId, wx, wy)) showToast("ORBIT RALLY SET")
+                _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
+                return@safeSimCall
+            }
+            else -> Unit
+        }
+
+        val hitFriendlyId = SpaceControlsMath.findHitShipId(
+            actors = sim.spaceActors,
+            screenX = screenX,
+            screenY = screenY,
+            viewport = vp,
+            density = density,
+            faction = Faction.UNSC,
+        )
+        val hasSelectedShips = sim.spaceActors.any { it.alive && it.faction == Faction.UNSC && it.selected }
+
+        if (hitFriendlyId != null) {
+            val friendlyShip = sim.spaceActors.firstOrNull { it.id == hitFriendlyId && it.alive && it.faction == Faction.UNSC }
+            if (friendlyShip != null) {
+                if (hasSelectedShips && !friendlyShip.selected &&
+                    friendlyShip.kind == SpaceActorKind.UNSC_TRANSPORT &&
+                    sim.spaceActors.any { it.alive && it.selected && it.kind == SpaceActorKind.UNSC_ESCORT }
+                ) {
+                    if (sim.orderSpaceEscort(friendlyShip.id)) showToast("ESCORTING ${friendlyShip.label.uppercase()}")
+                } else {
+                    sim.selectSpaceActorById(friendlyShip.id)
+                    showToast("SELECTED ${friendlyShip.label.uppercase()}")
+                }
+                syncSnapshot()
+                return@safeSimCall
+            }
+        }
+
+        if (hasSelectedShips) {
+            val hitEnemyId = SpaceControlsMath.findHitShipId(
+                actors = sim.spaceActors,
+                screenX = screenX,
+                screenY = screenY,
+                viewport = vp,
+                density = density,
+                faction = Faction.FLOOD,
+                onlyDetected = true,
+            )
+            if (hitEnemyId != null) {
+                sim.issueSpaceOrderAtEnemy(hitEnemyId)?.let(::showToast)
+                syncSnapshot()
+                return@safeSimCall
+            }
+        }
+
+        val tappedWorld = sim.strategicLocations
+            .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
+            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= SpaceControlsMath.PLANET_HIT_RADIUS_WORLD }
+
+        if (hasSelectedShips) {
+            sim.issueSpaceOrderAt(wx, wy, extraTapTolerance = 38f)?.let(::showToast)
+            if (tappedWorld != null) {
+                // Travel order issued; keep destination highlighted and panel collapsed so route+ETA stay visible.
+                _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
+                return@safeSimCall
+            }
+        } else if (tappedWorld != null) {
+            // Inspect only — no fleet order, panel starts collapsed.
+            sim.selectStrategicLocation(tappedWorld.id)
+            _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
+            return@safeSimCall
+        } else {
+            sim.clearSpaceSelection()
+            _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
+            return@safeSimCall
+        }
+        syncSnapshot()
     }
 
     fun onSpaceTap(worldX: Float, worldY: Float) = safeSimCall("space_tap") {
@@ -591,19 +724,19 @@ class GameViewModel : ViewModel() {
         }
 
         val friendlyShip = sim.spaceActors
-            .filter { it.alive && it.faction == com.example.game.sim.Faction.UNSC }
+            .filter { it.alive && it.faction == Faction.UNSC }
             .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
             ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= it.radius + 36f }
 
-        val hasSelectedShips = sim.spaceActors.any { it.alive && it.faction == com.example.game.sim.Faction.UNSC && it.selected }
+        val hasSelectedShips = sim.spaceActors.any { it.alive && it.faction == Faction.UNSC && it.selected }
 
         if (friendlyShip != null) {
-            if (hasSelectedShips && !friendlyShip.selected && friendlyShip.kind == com.example.game.sim.SpaceActorKind.UNSC_TRANSPORT &&
-                sim.spaceActors.any { it.selected && it.kind == com.example.game.sim.SpaceActorKind.UNSC_ESCORT }
+            if (hasSelectedShips && !friendlyShip.selected && friendlyShip.kind == SpaceActorKind.UNSC_TRANSPORT &&
+                sim.spaceActors.any { it.selected && it.kind == SpaceActorKind.UNSC_ESCORT }
             ) {
                 if (sim.orderSpaceEscort(friendlyShip.id)) showToast("ESCORTING ${friendlyShip.label.uppercase()}")
             } else {
-                sim.selectSpaceActorAt(wx, wy, extraTapTolerance = 36f)
+                sim.selectSpaceActorById(friendlyShip.id)
                 showToast("SELECTED ${friendlyShip.label.uppercase()}")
             }
             syncSnapshot()
@@ -612,17 +745,17 @@ class GameViewModel : ViewModel() {
 
         val tappedWorld = sim.strategicLocations
             .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
-            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= 68f }
+            ?.takeIf { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= SpaceControlsMath.PLANET_HIT_RADIUS_WORLD }
 
         if (hasSelectedShips) {
             sim.issueSpaceOrderAt(wx, wy, extraTapTolerance = 38f)?.let(::showToast)
             if (tappedWorld != null) {
-                _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
+                _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
                 return@safeSimCall
             }
         } else if (tappedWorld != null) {
             sim.selectStrategicLocation(tappedWorld.id)
-            _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
+            _uiState.update { it.copy(showSpaceDestPanel = false, snapshot = sim.snapshot()) }
             return@safeSimCall
         } else {
             sim.clearSpaceSelection()
@@ -1385,18 +1518,81 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    fun resetSpaceCamera() {
+    /** Build 1.0.27: Pause-guarded pinch zoom + two-finger pan centered on finger midpoint. */
+    fun pinchPanSpaceCamera(
+        prevCentroidX: Float,
+        prevCentroidY: Float,
+        centroidX: Float,
+        centroidY: Float,
+        zoomFactor: Float,
+        canvasWidth: Float,
+        canvasHeight: Float,
+    ) {
         if (!isGameplayInputAllowed()) return
         _uiState.update {
+            val next = SpaceControlsMath.applyPinchAndPan(
+                cameraX = it.spaceCameraX,
+                cameraY = it.spaceCameraY,
+                currentZoom = it.spaceZoom,
+                prevCentroidX = prevCentroidX,
+                prevCentroidY = prevCentroidY,
+                centroidX = centroidX,
+                centroidY = centroidY,
+                zoomFactor = zoomFactor,
+                canvasWidth = canvasWidth,
+                canvasHeight = canvasHeight,
+                worldWidth = SpaceCatalog.SPACE_WIDTH,
+                worldHeight = SpaceCatalog.SPACE_HEIGHT,
+            )
             it.copy(
-                spaceCameraX = SpaceCatalog.SPACE_WIDTH * 0.5f,
-                spaceCameraY = SpaceCatalog.SPACE_HEIGHT * 0.5f,
+                spaceCameraX = next.cameraX,
+                spaceCameraY = next.cameraY,
+                spaceZoom = next.zoom,
+            )
+        }
+    }
+
+    fun zoomSpaceBy(factor: Float) {
+        if (!isGameplayInputAllowed()) return
+        _uiState.update {
+            val next = SpaceControlsMath.applyZoomAtCenter(
+                cameraX = it.spaceCameraX,
+                cameraY = it.spaceCameraY,
+                currentZoom = it.spaceZoom,
+                zoomFactor = factor,
+                worldWidth = SpaceCatalog.SPACE_WIDTH,
+                worldHeight = SpaceCatalog.SPACE_HEIGHT,
+            )
+            it.copy(
+                spaceCameraX = next.cameraX,
+                spaceCameraY = next.cameraY,
+                spaceZoom = next.zoom,
+            )
+        }
+    }
+
+    fun zoomInSpace() = zoomSpaceBy(SpaceControlsMath.SPACE_ZOOM_IN_FACTOR)
+
+    fun zoomOutSpace() = zoomSpaceBy(SpaceControlsMath.SPACE_ZOOM_OUT_FACTOR)
+
+    fun resetSpaceCamera() {
+        if (!isGameplayInputAllowed()) return
+        val def = SpaceControlsMath.defaultCamera(SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+        _uiState.update {
+            it.copy(
+                spaceCameraX = def.cameraX,
+                spaceCameraY = def.cameraY,
+                spaceZoom = def.zoom,
             )
         }
     }
 
     fun zoomCamera(factor: Float) {
         if (!isGameplayInputAllowed()) return
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            zoomSpaceBy(factor)
+            return
+        }
         _uiState.update {
             it.copy(
                 camera = clampPlanetCamera(
@@ -1408,9 +1604,9 @@ class GameViewModel : ViewModel() {
         }
     }
 
-    fun zoomIn() = zoomCamera(1.25f)
+    fun zoomIn() = if (_uiState.value.viewLayer == ViewLayer.SPACE) zoomInSpace() else zoomCamera(1.25f)
 
-    fun zoomOut() = zoomCamera(0.80f)
+    fun zoomOut() = if (_uiState.value.viewLayer == ViewLayer.SPACE) zoomOutSpace() else zoomCamera(0.80f)
 
     fun jumpToHq() {
         if (!isGameplayInputAllowed()) return
@@ -1436,6 +1632,10 @@ class GameViewModel : ViewModel() {
 
     fun resetZoom() {
         if (!isGameplayInputAllowed()) return
+        if (_uiState.value.viewLayer == ViewLayer.SPACE) {
+            resetSpaceCamera()
+            return
+        }
         _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(zoom = PlaceholderTuning.ZOOM_DEFAULT))) }
     }
 

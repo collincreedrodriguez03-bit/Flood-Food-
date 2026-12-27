@@ -1588,6 +1588,26 @@ class GameSimulation(
         return hit
     }
 
+    /** Build 1.0.27: Selects an exact alive UNSC ship resolved by screen-space hit-testing. */
+    fun selectSpaceActorById(actorId: Int): SpaceActor? {
+        if (!canAcceptPlayerOrder()) return null
+        val hit = spaceActors.firstOrNull { it.id == actorId && it.alive && it.faction == Faction.UNSC }
+        spaceActors.forEach { it.selected = false }
+        if (hit != null) hit.selected = true
+        return hit
+    }
+
+    /**
+     * Build 1.0.27: Authoritative eligibility rule for landing a space transport on a planet.
+     * Escorts, dead ships, non-persistent actors, and active locked convoys are NEVER eligible.
+     */
+    fun isTransportEligibleToLand(actor: SpaceActor): Boolean =
+        actor.alive &&
+            actor.faction == Faction.UNSC &&
+            actor.isPersistentShip &&
+            actor.kind == SpaceActorKind.UNSC_TRANSPORT &&
+            !actor.isConvoyDelivery
+
     /**
      * Build 1.0.21: Preserves exact dragged direction & span in Space.
      * Wide boxes (> half Space width/height) NEVER flip to wrap the opposite direction.
@@ -1662,6 +1682,32 @@ class GameSimulation(
     fun lockedConvoyReasonForSelected(): String? =
         spaceActors.firstOrNull { it.alive && it.faction == Faction.UNSC && it.selected && it.isConvoyDelivery }
             ?.let(::convoyLockReason)
+
+    /** Build 1.0.27: Issues ATTACK against an exact enemy resolved by screen-space hit-testing. */
+    fun issueSpaceOrderAtEnemy(enemyActorId: Int): String? {
+        if (!canAcceptPlayerOrder()) return orderBlockedReason()
+        val rawSelected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        if (rawSelected.isEmpty()) return null
+        val lockedMsg = rawSelected.firstOrNull { it.isConvoyDelivery }?.let(::convoyLockReason)
+        val selected = rawSelected.filterNot { it.isConvoyDelivery }
+        if (selected.isEmpty()) {
+            val locked = rawSelected.first()
+            addSpaceAlert(locked.targetLocationId ?: locked.targetId, lockedMsg ?: "Convoy destination locked", isFlood = false)
+            return lockedMsg
+        }
+        val enemy = spaceActors.firstOrNull { it.id == enemyActorId && it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer }
+            ?: return null
+        selected.forEach { s ->
+            s.orderType = SpaceOrderType.ATTACK
+            s.targetActorId = enemy.id
+            s.targetLocationId = null
+            s.escortTargetId = null
+            s.targetX = enemy.x
+            s.targetY = enemy.y
+        }
+        spaceBursts.add(SpaceBurstEffect(enemy.x, enemy.y, 34f, 0xFFE05246L, 0.4f, 0.4f))
+        return "FLEET: ATTACK ${enemy.kind.label.uppercase()}" + (lockedMsg?.let { " ($it)" } ?: "")
+    }
 
     fun issueSpaceOrderAt(wx: Float, wy: Float, extraTapTolerance: Float = 32f): String? {
         if (!canAcceptPlayerOrder()) return orderBlockedReason()
@@ -3050,26 +3096,40 @@ class GameSimulation(
     fun landSpaceTransportWithResult(spaceActorId: Int? = null): FleetActionResult {
         if (!canAcceptPlayerOrder()) return FleetActionResult(false, orderBlockedReason())
         syncPlayerFleetFromActors()
-        val candidate = if (spaceActorId != null) {
+        val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
+            ?: return FleetActionResult(false, "NO ACTIVE PLANET")
+        val selectedShips = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+        val candidate: SpaceActor = if (spaceActorId != null) {
             spaceActors.firstOrNull {
                 it.id == spaceActorId && it.alive && it.faction == Faction.UNSC &&
                     it.kind == SpaceActorKind.UNSC_TRANSPORT && it.isPersistentShip
+            } ?: return FleetActionResult(false, "NO ORBITAL TRANSPORT READY TO LAND")
+        } else if (selectedShips.isNotEmpty()) {
+            // Build 1.0.27: Consider ANY selected eligible transport (never just primary/first ship);
+            // escorts are never given a Land order. Prefer closest eligible transport to active planet.
+            val eligibleSelected = selectedShips.filter(::isTransportEligibleToLand)
+            if (eligibleSelected.isNotEmpty()) {
+                eligibleSelected.minByOrNull {
+                    WrapMath.distance(it.x, it.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+                } ?: return FleetActionResult(false, "NO ORBITAL TRANSPORT READY TO LAND")
+            } else {
+                val lockedConvoy = selectedShips.firstOrNull {
+                    it.kind == SpaceActorKind.UNSC_TRANSPORT && it.isPersistentShip && it.isConvoyDelivery
+                }
+                if (lockedConvoy != null) {
+                    return FleetActionResult(false, convoyLockReason(lockedConvoy))
+                }
+                return FleetActionResult(false, "NO ELIGIBLE TRANSPORT SELECTED")
             }
         } else {
-            spaceActors.firstOrNull {
-                it.alive && it.faction == Faction.UNSC && it.selected &&
-                    it.kind == SpaceActorKind.UNSC_TRANSPORT && it.isPersistentShip
-            } ?: spaceActors.firstOrNull {
-                it.alive && it.faction == Faction.UNSC && it.kind == SpaceActorKind.UNSC_TRANSPORT &&
-                    it.isPersistentShip && (it.spriteId == UnitSpriteId.PELICAN || it.cargoUnits.isNotEmpty())
-            }
-        } ?: return FleetActionResult(false, "NO ORBITAL TRANSPORT READY TO LAND")
+            spaceActors.filter(::isTransportEligibleToLand).minByOrNull {
+                WrapMath.distance(it.x, it.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+            } ?: return FleetActionResult(false, "NO ORBITAL TRANSPORT READY TO LAND")
+        }
 
         if (candidate.isConvoyDelivery) {
             return FleetActionResult(false, convoyLockReason(candidate))
         }
-        val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId }
-            ?: return FleetActionResult(false, "NO ACTIVE PLANET")
         val dist = WrapMath.distance(candidate.x, candidate.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
         if (dist > PlaceholderTuning.FLEET_ARRIVAL_RADIUS) {
             return FleetActionResult(
@@ -4354,16 +4414,35 @@ class GameSimulation(
             )
         }
 
-        val primaryIsTransport = primarySpace != null &&
-            primarySpace.kind == SpaceActorKind.UNSC_TRANSPORT &&
-            primarySpace.isPersistentShip &&
-            (primarySpace.spriteId == UnitSpriteId.PELICAN || primarySpace.cargoUnits.isNotEmpty())
-        val selectedLandBlockedReason = if (primarySpace != null && primaryIsTransport && activeLoc != null) {
-            val d = WrapMath.distance(primarySpace.x, primarySpace.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
-            if (d > PlaceholderTuning.FLEET_ARRIVAL_RADIUS) {
+        // Build 1.0.27: Check ALL selected ships for transport landing eligibility & cargo count
+        val selectedEligibleTransports = selectedSpace.filter(::isTransportEligibleToLand)
+        val readyToLandTransports = if (activeLoc != null) {
+            selectedEligibleTransports.filter {
+                WrapMath.distance(it.x, it.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <=
+                    PlaceholderTuning.FLEET_ARRIVAL_RADIUS
+            }
+        } else {
+            emptyList()
+        }
+        val selectedLandBlockedReason = when {
+            selectedEligibleTransports.isEmpty() -> null
+            readyToLandTransports.isNotEmpty() -> null
+            activeLoc != null -> {
+                val closest = selectedEligibleTransports.minByOrNull {
+                    WrapMath.distance(it.x, it.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
+                }!!
+                val d = WrapMath.distance(closest.x, closest.y, activeLoc.x, activeLoc.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT)
                 "TRANSPORT TOO FAR FROM ${activeLoc.name.uppercase()} (${d.toInt()}u > ${PlaceholderTuning.FLEET_ARRIVAL_RADIUS.toInt()}u)"
-            } else null
-        } else null
+            }
+            else -> "NO ACTIVE PLANET"
+        }
+        val selectedCargoAll = selectedEligibleTransports.flatMap { it.cargoUnits }
+        val selectedUnlocked = selectedSpace.filterNot { it.isConvoyDelivery }
+        val selectedUnlockedIds = selectedUnlocked.map { it.id }.toSet()
+        val hasSpaceHostileTarget = spaceActors.any { it.alive && it.faction == Faction.FLOOD } ||
+            strategicLocations.any { it.floodBodies > 0 || it.floodNests > 0 }
+        val hasOtherFriendly = selectedUnlocked.isNotEmpty() &&
+            aliveFleetShips.any { it.id !in selectedUnlockedIds }
 
         val detectedFloodActors = spaceActors.count { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer }
         val spaceSnap = SpaceSimSnapshot(
@@ -4396,12 +4475,19 @@ class GameSimulation(
             group2Count = spaceActors.count { it.alive && it.faction == Faction.UNSC && it.controlGroup == 2 },
             floodDiscovered = anyFloodDiscovered,
             detectedFloodSpaceActors = detectedFloodActors,
-            selectedSpaceCargoCount = primarySpace?.cargoUnits?.size ?: 0,
-            selectedSpaceCargoLabels = primarySpace?.cargoUnits?.map { it.displayName }.orEmpty(),
-            selectedSpaceCanLand = primaryIsTransport && selectedLandBlockedReason == null,
+            selectedSpaceCargoCount = selectedCargoAll.size,
+            selectedSpaceCargoLabels = selectedCargoAll.map { it.displayName },
+            selectedSpaceCanLand = readyToLandTransports.isNotEmpty(),
             effectiveFloodStage = effectiveStage,
             fleetStrikeCooldownSec = fleetStrikeCooldownSec,
             selectedSpaceLandBlockedReason = selectedLandBlockedReason,
+            selectedSpaceEligibleTransportCount = selectedEligibleTransports.size,
+            selectedSpaceLandCandidateCount = readyToLandTransports.size,
+            selectedSpaceHasUnlockedShip = selectedUnlocked.isNotEmpty(),
+            selectedSpaceHasEscort = selectedSpace.any { it.kind == SpaceActorKind.UNSC_ESCORT },
+            selectedSpaceHasLockedConvoy = selectedSpace.any { it.isConvoyDelivery },
+            hasSpaceHostileTarget = hasSpaceHostileTarget,
+            hasOtherFriendlyShipToEscort = hasOtherFriendly,
         )
 
         return SimSnapshot(

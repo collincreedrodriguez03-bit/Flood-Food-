@@ -19,6 +19,7 @@ data class SpaceViewport(
     val scaleX: Float,
     val scaleY: Float,
     val uniformScale: Float,
+    val zoom: Float = 1f,
 ) {
     /** Wrapped projection from Space world coordinates to screen pixels. */
     fun toScreenX(worldX: Float): Float =
@@ -26,6 +27,12 @@ data class SpaceViewport(
 
     fun toScreenY(worldY: Float): Float =
         canvasHeight * 0.5f + WrapMath.delta(cameraY, worldY, worldHeight) * scaleY
+
+    fun screenToWorldX(screenX: Float): Float =
+        WrapMath.wrap(cameraX + (screenX - canvasWidth * 0.5f) / scaleX, worldWidth)
+
+    fun screenToWorldY(screenY: Float): Float =
+        WrapMath.wrap(cameraY + (screenY - canvasHeight * 0.5f) / scaleY, worldHeight)
 
     fun deltaScreenX(fromWorldX: Float, toWorldX: Float): Float =
         WrapMath.delta(fromWorldX, toWorldX, worldWidth) * scaleX
@@ -57,8 +64,8 @@ data class PlanetViewport(
 
 object ViewportMath {
     /**
-     * Computes a full-bleed landscape Space viewport with WRAPPED camera support
-     * (centered on [cameraX], [cameraY], defaulting to world center).
+     * Computes a full-bleed landscape Space viewport with WRAPPED camera + zoom support
+     * (centered on [cameraX], [cameraY], defaulting to world center and zoom 1f).
      */
     fun computeSpaceViewport(
         canvasWidth: Float,
@@ -67,17 +74,19 @@ object ViewportMath {
         worldHeight: Float,
         cameraX: Float = worldWidth * 0.5f,
         cameraY: Float = worldHeight * 0.5f,
+        zoom: Float = 1f,
     ): SpaceViewport {
         val safeW = canvasWidth.coerceAtLeast(1f)
         val safeH = canvasHeight.coerceAtLeast(1f)
         val safeWorldW = worldWidth.coerceAtLeast(1f)
         val safeWorldH = worldHeight.coerceAtLeast(1f)
+        val safeZoom = if (zoom.isFinite() && zoom > 0f) zoom else 1f
         val padX = (safeW * 0.03f).coerceIn(12f, 64f)
         val padY = (safeH * 0.08f).coerceIn(24f, 96f)
         val usableW = (safeW - padX * 2f).coerceAtLeast(1f)
         val usableH = (safeH - padY * 2f).coerceAtLeast(1f)
-        val scaleX = usableW / safeWorldW
-        val scaleY = usableH / safeWorldH
+        val scaleX = (usableW / safeWorldW) * safeZoom
+        val scaleY = (usableH / safeWorldH) * safeZoom
         return SpaceViewport(
             canvasWidth = safeW,
             canvasHeight = safeH,
@@ -90,6 +99,7 @@ object ViewportMath {
             scaleX = scaleX,
             scaleY = scaleY,
             uniformScale = min(scaleX, scaleY),
+            zoom = safeZoom,
         )
     }
 

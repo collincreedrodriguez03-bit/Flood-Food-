@@ -146,10 +146,12 @@ fun GameHudScreen(
     onCloseSpaceDestPanel: () -> Unit = {},
     onTapWorld: (Float, Float) -> Unit,
     onTapSpaceWorld: (Float, Float) -> Unit = { _, _ -> },
+    onTapSpaceScreen: ((Float, Float, Float, Float, Float) -> Unit)? = null,
     onBoxSelectWorld: (Float, Float, Float, Float) -> Unit,
     onBoxSelectSpace: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
     onPanWorld: (Float, Float) -> Unit,
     onPanSpace: (Float, Float) -> Unit = { _, _ -> },
+    onPinchPanSpace: ((Float, Float, Float, Float, Float, Float, Float) -> Unit)? = null,
     onViewportSizeChanged: (Float, Float) -> Unit = { _, _ -> },
     onZoom: (Float) -> Unit,
     onZoomIn: () -> Unit,
@@ -224,8 +226,12 @@ fun GameHudScreen(
                 space = snap.spaceState,
                 spaceCameraX = state.spaceCameraX,
                 spaceCameraY = state.spaceCameraY,
+                spaceZoom = state.spaceZoom,
                 simTimeSec = snap.simTimeSec,
+                supply = snap.supply,
+                credits = snap.credits,
                 mode = state.spaceMode,
+                isInteractionAllowed = snap.phase == GamePhase.PLAYING,
                 showInfoCard = state.showSpaceInfoCard,
                 showDestPanel = state.showSpaceDestPanel,
                 showEventLog = state.showEventLog,
@@ -234,8 +240,10 @@ fun GameHudScreen(
                 onCloseDestPanel = onCloseSpaceDestPanel,
                 onSelectLocation = onSelectSpaceLocation,
                 onTapSpaceWorld = onTapSpaceWorld,
+                onTapSpaceScreen = onTapSpaceScreen,
                 onBoxSelectSpace = onBoxSelectSpace,
                 onPanSpace = onPanSpace,
+                onPinchPanSpace = onPinchPanSpace,
                 onTravelOrLand = onTravelOrLand,
                 onFleetStrike = onFleetStrike,
                 onSendConvoy = onSendConvoy,
@@ -696,6 +704,33 @@ fun GameHudScreen(
                     }
                 }
             }
+        } else {
+            // Space Zoom In / Zoom Out / Reset stack (48dp targets, clear of top-right planet panel)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .displayCutoutPadding()
+                    .padding(end = 8.dp, top = 48.dp)
+                    .background(HudScrim, MaterialTheme.shapes.small)
+                    .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                IconButton(onClick = onZoomIn, modifier = Modifier.testTag("cmd_zoom_in")) {
+                    Icon(Icons.Filled.Add, contentDescription = "Zoom In Space", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                Text(
+                    text = "${String.format("%.2f", state.spaceZoom)}x",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = UnscOliveBright,
+                )
+                IconButton(onClick = onZoomOut, modifier = Modifier.testTag("cmd_zoom_out")) {
+                    Icon(Icons.Filled.Remove, contentDescription = "Zoom Out Space", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                IconButton(onClick = onResetZoom, modifier = Modifier.testTag("cmd_reset_zoom_side")) {
+                    Icon(Icons.Outlined.CenterFocusWeak, contentDescription = stringResource(R.string.cd_reset_zoom), tint = UnscOliveBright)
+                }
+            }
         }
 
         // --- UNIFIED BATTLEFIELD-FIRST BOTTOM DOCK (Shared Planet + Space!) ---
@@ -789,11 +824,56 @@ fun GameHudScreen(
                                 modifier = Modifier.padding(end = 4.dp),
                             )
                         }
-                        DockActionChip(label = "Attack", icon = Icons.Filled.BugReport, selected = false, onClick = onOrderAttack, testTag = "cmd_attack")
-                        DockActionChip(label = "Hold", icon = Icons.Filled.PanTool, selected = false, onClick = onOrderHold, testTag = "cmd_hold")
-                        DockActionChip(label = "Patrol", icon = Icons.Filled.Explore, selected = activeMode == InteractionMode.PATROL, onClick = onTogglePatrol, testTag = "cmd_patrol")
-                        DockActionChip(label = "Escort", icon = Icons.Filled.Shield, selected = false, onClick = onOrderEscort, testTag = "cmd_escort")
-                        DockActionChip(label = if (inSpace) "Dock" else "Claim", icon = Icons.Filled.Flag, selected = false, onClick = onOrderClaimOrDock, testTag = "cmd_claim_or_dock")
+                        val spaceState = snap.spaceState
+                        val canIssueSpaceOrder = !inSpace || spaceState.selectedSpaceHasUnlockedShip
+                        DockActionChip(
+                            label = when {
+                                inSpace && !canIssueSpaceOrder -> "Attack (Locked)"
+                                inSpace && !spaceState.hasSpaceHostileTarget -> "Attack (None)"
+                                else -> "Attack"
+                            },
+                            icon = Icons.Filled.BugReport,
+                            selected = false,
+                            enabled = !inSpace || (canIssueSpaceOrder && spaceState.hasSpaceHostileTarget),
+                            onClick = onOrderAttack,
+                            testTag = "cmd_attack",
+                        )
+                        DockActionChip(
+                            label = if (inSpace && !canIssueSpaceOrder) "Hold (Locked)" else "Hold",
+                            icon = Icons.Filled.PanTool,
+                            selected = false,
+                            enabled = canIssueSpaceOrder,
+                            onClick = onOrderHold,
+                            testTag = "cmd_hold",
+                        )
+                        DockActionChip(
+                            label = if (inSpace && !canIssueSpaceOrder) "Patrol (Locked)" else "Patrol",
+                            icon = Icons.Filled.Explore,
+                            selected = activeMode == InteractionMode.PATROL,
+                            enabled = canIssueSpaceOrder,
+                            onClick = onTogglePatrol,
+                            testTag = "cmd_patrol",
+                        )
+                        DockActionChip(
+                            label = when {
+                                inSpace && !canIssueSpaceOrder -> "Escort (Locked)"
+                                inSpace && !spaceState.hasOtherFriendlyShipToEscort -> "Escort (Solo)"
+                                else -> "Escort"
+                            },
+                            icon = Icons.Filled.Shield,
+                            selected = false,
+                            enabled = !inSpace || (canIssueSpaceOrder && spaceState.hasOtherFriendlyShipToEscort),
+                            onClick = onOrderEscort,
+                            testTag = "cmd_escort",
+                        )
+                        DockActionChip(
+                            label = if (inSpace) (if (!canIssueSpaceOrder) "Dock (Locked)" else "Dock") else "Claim",
+                            icon = Icons.Filled.Flag,
+                            selected = false,
+                            enabled = canIssueSpaceOrder,
+                            onClick = onOrderClaimOrDock,
+                            testTag = "cmd_claim_or_dock",
+                        )
                         // Bug 44: Separate Embark order on Planet (distinct from Orbital Salvo!)
                         if (!inSpace && snap.hasPlanetTransport && snap.selectedTransport == null) {
                             DockActionChip(
@@ -804,17 +884,19 @@ fun GameHudScreen(
                                 testTag = "cmd_embark",
                             )
                         }
-                        // Bug 44 / Build 1.0.22: Space transport Land + Unload action with physical orbit range truth
-                        if (inSpace && (snap.spaceState.selectedSpaceCanLand || snap.spaceState.selectedSpaceLandBlockedReason != null)) {
+                        // Build 1.0.27: Space Land appears when ANY selected ship is an eligible transport;
+                        // disabled with short reason when out of physical orbit range; hidden when only escorts selected.
+                        if (inSpace && spaceState.selectedSpaceEligibleTransportCount > 0) {
                             val landLabel = when {
-                                snap.spaceState.selectedSpaceLandBlockedReason != null -> "Land (Far)"
-                                snap.spaceState.selectedSpaceCargoCount > 0 -> "Land (${snap.spaceState.selectedSpaceCargoCount})"
+                                !spaceState.selectedSpaceCanLand -> "Land (Far)"
+                                spaceState.selectedSpaceCargoCount > 0 -> "Land (${spaceState.selectedSpaceCargoCount})"
                                 else -> "Land"
                             }
                             DockActionChip(
                                 label = landLabel,
                                 icon = Icons.Filled.Public,
                                 selected = false,
+                                enabled = spaceState.selectedSpaceCanLand,
                                 onClick = onLandTransport,
                                 testTag = "space_land_transport_button",
                             )

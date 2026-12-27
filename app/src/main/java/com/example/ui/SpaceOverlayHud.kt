@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalShipping
@@ -47,19 +50,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.game.render.SpaceControlsMath
 import com.example.game.render.SpaceMapCanvas
 import com.example.game.sim.FloodStage
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
 import com.example.game.sim.LocationOwner
+import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.SpaceSimSnapshot
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
@@ -72,17 +83,36 @@ import com.example.ui.theme.UnscOliveBright
 import com.example.ui.theme.VoidSlate
 
 /**
- * BUILD 1.0.9 — BUG 42 & 43 Space Overlay:
- * Battlefield/starfield-first collapsible layout matching Planet HUD.
- * Destination inspector starts collapsed so ships & battles remain wide open.
+ * Pure modifier consuming unhandled Main-pass pointer events so taps/drags/pinches
+ * on HUD panels never bleed through to the SpaceMapCanvas underneath.
+ */
+private fun Modifier.blockMapPassThrough(): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            event.changes.forEach { it.consume() }
+        }
+    }
+}
+
+/**
+ * BUILD 1.0.27 — Space Overlay:
+ * - Collapsed-by-default planet bar showing Planet Name + Expand + Close (keeps destination selected/highlighted).
+ * - Expanded planet panel capped in height with internal scroll and full pointer pass-through blocking.
+ * - Single authoritative Cargo display (removed duplicate Ready cargo / CARGO button strings).
+ * - Only valid action buttons enabled; invalid actions disabled with short honest reasons.
  */
 @Composable
 fun SpaceOverlayHud(
     space: SpaceSimSnapshot,
     spaceCameraX: Float,
     spaceCameraY: Float,
+    spaceZoom: Float = SpaceControlsMath.SPACE_ZOOM_DEFAULT,
     simTimeSec: Float,
+    supply: Int = 0,
+    credits: Int = 0,
     mode: InteractionMode = InteractionMode.COMMAND,
+    isInteractionAllowed: Boolean = true,
     showInfoCard: Boolean = false,
     showDestPanel: Boolean = false,
     showEventLog: Boolean = false,
@@ -91,31 +121,39 @@ fun SpaceOverlayHud(
     onCloseDestPanel: () -> Unit = {},
     onSelectLocation: (String) -> Unit,
     onTapSpaceWorld: (Float, Float) -> Unit = { _, _ -> },
+    onTapSpaceScreen: ((Float, Float, Float, Float, Float) -> Unit)? = null,
     onBoxSelectSpace: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
     onPanSpace: (Float, Float) -> Unit = { _, _ -> },
+    onPinchPanSpace: ((Float, Float, Float, Float, Float, Float, Float) -> Unit)? = null,
     onTravelOrLand: (String) -> Unit,
     onFleetStrike: (String) -> Unit,
     onSendConvoy: (String) -> Unit,
     onReinforceDefense: (String) -> Unit = {},
     onStartSetRally: () -> Unit = {},
-    onRollCargo: () -> Unit,
+    onRollCargo: () -> Unit = {},
     onOpenInfestationHelp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val selected = space.locations.firstOrNull { it.id == space.selectedLocationId }
         ?: space.locations.firstOrNull { it.id == space.activeLocationId }
+    // Dismissing the collapsed bar keeps selectedLocationId highlighted; tapping WORLDS or planet reopens it.
+    var collapsedBarDismissed by remember(selected?.id) { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         SpaceMapCanvas(
             space = space,
             spaceCameraX = spaceCameraX,
             spaceCameraY = spaceCameraY,
+            spaceZoom = spaceZoom,
             simTimeSec = simTimeSec,
             mode = mode,
+            isInteractionAllowed = isInteractionAllowed,
             onSelectLocation = onSelectLocation,
             onTapSpaceWorld = onTapSpaceWorld,
+            onTapSpaceScreen = onTapSpaceScreen,
             onBoxSelectSpace = onBoxSelectSpace,
             onPanSpace = onPanSpace,
+            onPinchPanSpace = onPinchPanSpace,
             modifier = Modifier.fillMaxSize().testTag("space_map_canvas"),
         )
 
@@ -125,7 +163,8 @@ fun SpaceOverlayHud(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .displayCutoutPadding()
-                    .padding(top = 60.dp, start = 8.dp),
+                    .padding(top = 60.dp, start = 8.dp)
+                    .blockMapPassThrough(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FilterChip(
@@ -148,7 +187,7 @@ fun SpaceOverlayHud(
                         Icon(
                             if (showInfoCard) Icons.Filled.Check else Icons.Filled.RocketLaunch,
                             contentDescription = null,
-                            modifier = Modifier.width(16.dp).height(16.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     },
                     modifier = Modifier
@@ -157,47 +196,48 @@ fun SpaceOverlayHud(
                         .testTag("space_info_toggle"),
                 )
 
-            AnimatedVisibility(visible = showInfoCard) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    InfestationThirdsMeter(
-                        percent = space.globalInfestationPercent,
-                        third = space.infestationThird,
-                        stage = space.effectiveFloodStage,
-                        floodDiscovered = space.floodDiscovered,
-                        onClick = onOpenInfestationHelp,
-                        modifier = Modifier.widthIn(min = 210.dp, max = 265.dp),
-                    )
-                    if (space.alerts.isNotEmpty()) {
-                        Surface(
-                            color = HudScrimStrong,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier
-                                .widthIn(min = 210.dp, max = 265.dp)
-                                .heightIn(max = 110.dp)
-                                .border(1.dp, MetalBorder, MaterialTheme.shapes.small),
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    "ORBITAL ALERTS",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = AlertAmber,
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    items(space.alerts.take(5), key = { it.id }) { alert ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            if (alert.isFlood) {
-                                                Icon(Icons.Filled.Warning, contentDescription = null, tint = FloodToxic, modifier = Modifier.width(12.dp).height(12.dp))
+                AnimatedVisibility(visible = showInfoCard) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        InfestationThirdsMeter(
+                            percent = space.globalInfestationPercent,
+                            third = space.infestationThird,
+                            stage = space.effectiveFloodStage,
+                            floodDiscovered = space.floodDiscovered,
+                            onClick = onOpenInfestationHelp,
+                            modifier = Modifier.widthIn(min = 210.dp, max = 265.dp),
+                        )
+                        if (space.alerts.isNotEmpty()) {
+                            Surface(
+                                color = HudScrimStrong,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .widthIn(min = 210.dp, max = 265.dp)
+                                    .heightIn(max = 110.dp)
+                                    .border(1.dp, MetalBorder, MaterialTheme.shapes.small),
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        "ORBITAL ALERTS",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = AlertAmber,
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        items(space.alerts.take(5), key = { it.id }) { alert ->
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                if (alert.isFlood) {
+                                                    Icon(Icons.Filled.Warning, contentDescription = null, tint = FloodToxic, modifier = Modifier.size(12.dp))
+                                                }
+                                                Text(
+                                                    text = alert.message,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (alert.isFlood) FloodToxic else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 2,
+                                                )
                                             }
-                                            Text(
-                                                text = alert.message,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (alert.isFlood) FloodToxic else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 2,
-                                            )
                                         }
                                     }
                                 }
@@ -207,39 +247,101 @@ fun SpaceOverlayHud(
                 }
             }
         }
-        }
 
-        // Top-Right: Collapsible Worlds Toggle & Slim Destination Inspector Card
+        // Top-Right: Collapsed Planet Bar (Planet name + Expand + Close) & Capped Scrollable Panel
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .displayCutoutPadding()
-                .padding(top = 60.dp, end = 8.dp),
+                .padding(top = 60.dp, end = 8.dp)
+                .blockMapPassThrough(),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            FilterChip(
-                selected = showDestPanel,
-                onClick = onToggleDestPanel,
-                label = {
-                    Text(
-                        text = selected?.name ?: "WORLDS (4)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        if (showDestPanel) Icons.Filled.Check else Icons.Filled.Public,
-                        contentDescription = null,
-                        modifier = Modifier.width(16.dp).height(16.dp),
-                    )
-                },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { stateDescription = if (showDestPanel) "Expanded" else "Collapsed" }
-                    .testTag("space_worlds_toggle"),
-            )
+            if (collapsedBarDismissed && !showDestPanel) {
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        collapsedBarDismissed = false
+                    },
+                    label = {
+                        Text(
+                            text = selected?.name ?: "WORLDS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { stateDescription = "Collapsed" }
+                        .testTag("space_worlds_toggle"),
+                )
+            } else {
+                Surface(
+                    color = HudScrimStrong,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .widthIn(min = 215.dp, max = 265.dp)
+                        .border(1.dp, if (showDestPanel) UnscOliveBright else MetalBorder, MaterialTheme.shapes.small)
+                        .testTag("space_planet_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Public,
+                            contentDescription = null,
+                            tint = if (selected != null && selected.floodDiscovered && selected.owner == LocationOwner.FLOOD_HELD) FloodToxic else UnscOliveBright,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = selected?.name ?: "WORLDS (${space.locations.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = {
+                                collapsedBarDismissed = false
+                                onToggleDestPanel()
+                            },
+                            modifier = Modifier
+                                .semantics { stateDescription = if (showDestPanel) "Expanded" else "Collapsed" }
+                                .testTag("space_worlds_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (showDestPanel) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (showDestPanel) "Collapse planet panel" else "Expand planet panel",
+                                tint = UnscOliveBright,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (showDestPanel) {
+                                    onCloseDestPanel()
+                                } else {
+                                    onCloseDestPanel()
+                                    collapsedBarDismissed = true
+                                }
+                            },
+                            modifier = Modifier.testTag("space_worlds_close"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close planet panel",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
 
             AnimatedVisibility(visible = showDestPanel && selected != null) {
                 if (selected != null) {
@@ -248,7 +350,7 @@ fun SpaceOverlayHud(
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .widthIn(min = 215.dp, max = 265.dp)
-                            .heightIn(max = 260.dp)
+                            .heightIn(max = 228.dp)
                             .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
                             .testTag("space_selected_card"),
                     ) {
@@ -258,30 +360,6 @@ fun SpaceOverlayHud(
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = selected.name.uppercase(),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (!selected.floodDiscovered) {
-                                        PassiveBlue
-                                    } else {
-                                        when (selected.owner) {
-                                            LocationOwner.FLOOD_HELD -> FloodToxic
-                                            LocationOwner.CONTESTED -> AlertAmber
-                                            LocationOwner.UNSC -> UnscOliveBright
-                                            LocationOwner.PASSIVE -> PassiveBlue
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(onClick = onCloseDestPanel) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Close world panel", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
                             Text(
                                 text = if (!selected.floodDiscovered) {
                                     "${selected.biome.label} · UNSCANNED"
@@ -310,6 +388,17 @@ fun SpaceOverlayHud(
                                     trackColor = PanelDark,
                                 )
                             }
+
+                            // Single authoritative cargo line (zero duplicates)
+                            val actualCargo = selected.actualCargoSummary ?: "No transport at destination"
+                            Text(
+                                text = "Cargo: $actualCargo",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (actualCargo.startsWith("Embarked")) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                modifier = Modifier.testTag("space_panel_cargo_text"),
+                            )
+
                             val isCurrent = selected.id == space.activeLocationId
                             val fleetAtSelected = selected.hasFleetPresent
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -332,10 +421,11 @@ fun SpaceOverlayHud(
                                         space.canControlSpace -> "SEND FLEET"
                                         else -> "NO FLEET"
                                     }
-                                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = onStartSetRally,
+                                    enabled = space.canControlSpace,
                                     modifier = Modifier.height(48.dp).testTag("space_rally_button"),
                                 ) {
                                     Icon(Icons.Filled.Flag, contentDescription = "Set orbit rally")
@@ -354,49 +444,40 @@ fun SpaceOverlayHud(
                                     Text(
                                         text = if (strikeCd > 0) "STRIKE CD ${strikeCd}s [PH]" else "FLEET STRIKE (REAL SHIP)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
                                     )
                                 }
                             }
                             if (space.canControlSpace && !isCurrent) {
                                 val originCargo = space.locations.firstOrNull { it.id == space.activeLocationId }?.actualCargoSummary
-                                    ?: "No transport at origin"
-                                Text(
-                                    text = "Ready cargo: $originCargo",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (originCargo.startsWith("Embarked")) UnscOliveBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                )
+                                val hasOriginCargo = originCargo != null && originCargo.startsWith("Embarked")
+                                val canAffordConvoy = supply >= PlaceholderTuning.CONVOY_SUPPLY_COST.toInt() &&
+                                    credits >= PlaceholderTuning.CONVOY_CREDIT_COST.toInt()
+                                val convoyEnabled = hasOriginCargo && canAffordConvoy
+                                val convoyLabel = when {
+                                    !hasOriginCargo -> "CONVOY (EMPTY BAY)"
+                                    !canAffordConvoy -> "CONVOY (60S/20C [PH])"
+                                    else -> "CONVOY (60S/20C [PH])"
+                                }
                                 OutlinedButton(
                                     onClick = { onSendConvoy(selected.id) },
+                                    enabled = convoyEnabled,
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_convoy_button"),
                                 ) {
                                     Icon(Icons.Filled.LocalShipping, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("CONVOY (60S/20C [PH])", style = MaterialTheme.typography.labelSmall)
+                                    Text(convoyLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                             }
                             if (space.canControlSpace && selected.owner != LocationOwner.FLOOD_HELD && selected.orbitalDefenseHp < selected.orbitalDefenseMaxHp) {
+                                val canAffordDef = supply >= 55 && credits >= 25
                                 OutlinedButton(
                                     onClick = { onReinforceDefense(selected.id) },
+                                    enabled = canAffordDef,
                                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_reinforce_def_button"),
                                 ) {
-                                    Text("REINFORCE DEF (55/25 [PH])", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            if (space.canControlSpace) {
-                                val actualCargo = selected.actualCargoSummary ?: "No transport at destination"
-                                Text(
-                                    text = "Cargo: $actualCargo",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                )
-                                OutlinedButton(
-                                    onClick = onRollCargo,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("space_cargo_button"),
-                                ) {
                                     Text(
-                                        text = "CARGO: $actualCargo",
+                                        text = if (canAffordDef) "REINFORCE DEF (55/25 [PH])" else "REINFORCE (NEED 55/25)",
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                     )
@@ -493,7 +574,7 @@ fun InfestationThirdsMeter(
                             Icons.Filled.Info,
                             contentDescription = "Explain infestation metrics",
                             tint = accent,
-                            modifier = Modifier.width(13.dp).height(13.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }

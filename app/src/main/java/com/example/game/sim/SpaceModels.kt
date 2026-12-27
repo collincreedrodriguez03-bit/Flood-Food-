@@ -221,6 +221,14 @@ data class SpaceSimSnapshot(
     // Build 1.0.22: real fleet strike cooldown & physical transport landing range block reason
     val fleetStrikeCooldownSec: Float = 0f,
     val selectedSpaceLandBlockedReason: String? = null,
+    // Build 1.0.27: multi-ship selection Land & command-validity truth
+    val selectedSpaceEligibleTransportCount: Int = 0,
+    val selectedSpaceLandCandidateCount: Int = 0,
+    val selectedSpaceHasUnlockedShip: Boolean = false,
+    val selectedSpaceHasEscort: Boolean = false,
+    val selectedSpaceHasLockedConvoy: Boolean = false,
+    val hasSpaceHostileTarget: Boolean = false,
+    val hasOtherFriendlyShipToEscort: Boolean = false,
 )
 
 object SpaceCatalog {

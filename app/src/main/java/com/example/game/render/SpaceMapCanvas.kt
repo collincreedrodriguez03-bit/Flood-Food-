@@ -1,10 +1,9 @@
 package com.example.game.render
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,18 +20,21 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.sim.Faction
 import com.example.game.sim.InfestationThird
 import com.example.game.sim.InteractionMode
 import com.example.game.sim.LocationBiome
 import com.example.game.sim.LocationOwner
+import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.SpaceActorKind
 import com.example.game.sim.SpaceOrderType
 import com.example.game.sim.SpaceSimSnapshot
@@ -49,35 +51,63 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Full-screen flat top-down wrapped Space map:
- * - ONLY 4 spread-out destinations: Frozen, Desert, Jungle (start), Ring (starts NOT consumed).
- * - Crisp canonical ship sprites (FilterQuality.None), orbital defense rings,
- *   real Space Battle tracers/bursts/HP bars, and animated Infestation Third backdrop extensions.
- * - ALWAYS viewable regardless of whether the player owns space vehicles (LOCKED rule).
+ * Full-screen flat top-down wrapped Space map (Build 1.0.27):
+ * - Single unified gesture arbitrator: tap / 1-finger pan / BOX_SELECT-only marquee / 2-finger pinch+pan.
+ * - Zoom centered on finger midpoint, clamped to SpaceControlsMath [PH] range.
+ * - No visible circles on unselected ships; invisible 48.dp diameter hit targets resolved in screen space.
+ * - Selected ship gets a thin crisp ring preserving full sprite visibility across zoom levels.
+ * - Real ETA route line from actual distance / speed math; clears on arrival, Clear, or new order.
+ * - Non-overlapping zoom-aware label hierarchy (no stacked/duplicate text).
  */
 @Composable
 fun SpaceMapCanvas(
     space: SpaceSimSnapshot,
     spaceCameraX: Float,
     spaceCameraY: Float,
+    spaceZoom: Float = SpaceControlsMath.SPACE_ZOOM_DEFAULT,
     simTimeSec: Float,
     mode: InteractionMode = InteractionMode.COMMAND,
+    isInteractionAllowed: Boolean = true,
     onSelectLocation: (String) -> Unit,
     onTapSpaceWorld: (Float, Float) -> Unit = { _, _ -> },
+    onTapSpaceScreen: ((Float, Float, Float, Float, Float) -> Unit)? = null,
     onBoxSelectSpace: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
     onPanSpace: (Float, Float) -> Unit = { _, _ -> },
+    onPinchPanSpace: ((Float, Float, Float, Float, Float, Float, Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current.density
+    val tapMaxMovePx = with(LocalDensity.current) { SpaceControlsMath.TAP_MAX_MOVE_DP.dp.toPx() }
+    val arbiter = remember(tapMaxMovePx) { SpaceGestureArbiter(tapMaxMovePx) }
     var dragStartScreen by remember { mutableStateOf<Offset?>(null) }
     var dragEndScreen by remember { mutableStateOf<Offset?>(null) }
+
     val latestSpace by rememberUpdatedState(space)
     val latestCamX by rememberUpdatedState(spaceCameraX)
     val latestCamY by rememberUpdatedState(spaceCameraY)
+    val latestZoom by rememberUpdatedState(spaceZoom)
+    val latestMode by rememberUpdatedState(mode)
+    val latestInteractionAllowed by rememberUpdatedState(isInteractionAllowed)
     val latestTapWorld by rememberUpdatedState(onTapSpaceWorld)
+    val latestTapScreen by rememberUpdatedState(onTapSpaceScreen)
     val latestBoxSelect by rememberUpdatedState(onBoxSelectSpace)
     val latestSelect by rememberUpdatedState(onSelectLocation)
     val latestPan by rememberUpdatedState(onPanSpace)
+    val latestPinchPan by rememberUpdatedState(onPinchPanSpace)
+    val latestDensity by rememberUpdatedState(density)
+
+    // Cancel any active drag/box-select immediately if paused or leaving BOX_SELECT mode.
+    LaunchedEffect(isInteractionAllowed, mode) {
+        if (!isInteractionAllowed || mode != InteractionMode.BOX_SELECT) {
+            if (arbiter.state == SpaceGestureState.BOX_SELECTING || !isInteractionAllowed) {
+                arbiter.cancel()
+            }
+            dragStartScreen = null
+            dragEndScreen = null
+        }
+    }
+
     val floodCarrierBmp = remember { SpriteAtlas.getInfested(UnitSpriteId.CIV_FREIGHTER, stage = 3) }
     val floodPodBmp = remember { SpriteAtlas.get(UnitSpriteId.FLOOD_INFECTION) }
     val defaultEscortBmp = remember { SpriteAtlas.get(UnitSpriteId.PARIS) }
@@ -85,81 +115,134 @@ fun SpaceMapCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val sp = latestSpace
-                    val vp = ViewportMath.computeSpaceViewport(
-                        canvasWidth = size.width.toFloat(),
-                        canvasHeight = size.height.toFloat(),
-                        worldWidth = sp.worldWidth,
-                        worldHeight = sp.worldHeight,
-                        cameraX = latestCamX,
-                        cameraY = latestCamY,
-                    )
-                    val wx = WrapMath.wrap(latestCamX + (offset.x - size.width * 0.5f) / vp.scaleX, sp.worldWidth)
-                    val wy = WrapMath.wrap(latestCamY + (offset.y - size.height * 0.5f) / vp.scaleY, sp.worldHeight)
-                    latestTapWorld(wx, wy)
-                    // Suppress unused warning on legacy callback
-                    if (sp.worldWidth < 0f) latestSelect(sp.activeLocationId)
-                }
-            }
-            .pointerInput(mode) {
-                if (mode == InteractionMode.BOX_SELECT) {
-                    detectDragGestures(
-                        onDragStart = { start ->
-                            dragStartScreen = start
-                            dragEndScreen = start
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            dragEndScreen = change.position
-                        },
-                        onDragEnd = {
-                            val s = dragStartScreen
-                            val e = dragEndScreen
-                            val sp = latestSpace
-                            if (s != null && e != null) {
-                                val vp = ViewportMath.computeSpaceViewport(
-                                    canvasWidth = size.width.toFloat(),
-                                    canvasHeight = size.height.toFloat(),
-                                    worldWidth = sp.worldWidth,
-                                    worldHeight = sp.worldHeight,
-                                    cameraX = latestCamX,
-                                    cameraY = latestCamY,
-                                )
-                                val wx1 = latestCamX + (s.x - size.width * 0.5f) / vp.scaleX
-                                val wy1 = latestCamY + (s.y - size.height * 0.5f) / vp.scaleY
-                                val wx2 = latestCamX + (e.x - size.width * 0.5f) / vp.scaleX
-                                val wy2 = latestCamY + (e.y - size.height * 0.5f) / vp.scaleY
-                                latestBoxSelect(wx1, wy1, wx2, wy2)
-                            }
+            .pointerInput(arbiter) {
+                awaitPointerEventScope {
+                    var lastSinglePos = Offset.Zero
+                    var wasDownCount = 0
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (!latestInteractionAllowed) {
+                            arbiter.cancel()
                             dragStartScreen = null
                             dragEndScreen = null
-                        },
-                        onDragCancel = {
-                            dragStartScreen = null
-                            dragEndScreen = null
-                        },
-                    )
-                } else {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
+                            wasDownCount = 0
+                            continue
+                        }
+
+                        val pressed = event.changes.filter { it.pressed }
+                        val boxMode = latestMode == InteractionMode.BOX_SELECT
                         val sp = latestSpace
-                        val vp = ViewportMath.computeSpaceViewport(
-                            canvasWidth = size.width.toFloat(),
-                            canvasHeight = size.height.toFloat(),
+                        val cw = size.width.toFloat().coerceAtLeast(1f)
+                        val ch = size.height.toFloat().coerceAtLeast(1f)
+
+                        fun viewport(): SpaceViewport = ViewportMath.computeSpaceViewport(
+                            canvasWidth = cw,
+                            canvasHeight = ch,
                             worldWidth = sp.worldWidth,
                             worldHeight = sp.worldHeight,
                             cameraX = latestCamX,
                             cameraY = latestCamY,
+                            zoom = latestZoom,
                         )
-                        latestPan(-dragAmount.x / vp.scaleX, -dragAmount.y / vp.scaleY)
+
+                        fun handleAction(action: SpaceGestureAction) {
+                            when (action) {
+                                is SpaceGestureAction.Tap -> {
+                                    val screenCb = latestTapScreen
+                                    if (screenCb != null) {
+                                        screenCb(action.x, action.y, cw, ch, latestDensity)
+                                    } else {
+                                        val vp = viewport()
+                                        latestTapWorld(vp.screenToWorldX(action.x), vp.screenToWorldY(action.y))
+                                    }
+                                    if (sp.worldWidth < 0f) latestSelect(sp.activeLocationId)
+                                }
+                                is SpaceGestureAction.Pan -> {
+                                    val vp = viewport()
+                                    latestPan(-action.deltaScreenX / vp.scaleX, -action.deltaScreenY / vp.scaleY)
+                                }
+                                is SpaceGestureAction.PinchPan -> {
+                                    latestPinchPan?.invoke(
+                                        action.prevCentroidX,
+                                        action.prevCentroidY,
+                                        action.centroidX,
+                                        action.centroidY,
+                                        action.zoomFactor,
+                                        cw,
+                                        ch,
+                                    )
+                                }
+                                is SpaceGestureAction.BoxUpdate -> {
+                                    dragStartScreen = Offset(action.startX, action.startY)
+                                    dragEndScreen = Offset(action.endX, action.endY)
+                                }
+                                is SpaceGestureAction.BoxFinish -> {
+                                    val vp = viewport()
+                                    val s = Offset(action.startX, action.startY)
+                                    val e = Offset(action.endX, action.endY)
+                                    val wx1 = latestCamX + (s.x - size.width * 0.5f) / vp.scaleX
+                                    val wy1 = latestCamY + (s.y - size.height * 0.5f) / vp.scaleY
+                                    val wx2 = latestCamX + (e.x - size.width * 0.5f) / vp.scaleX
+                                    val wy2 = latestCamY + (e.y - size.height * 0.5f) / vp.scaleY
+                                    latestBoxSelect(wx1, wy1, wx2, wy2)
+                                    dragStartScreen = null
+                                    dragEndScreen = null
+                                }
+                                SpaceGestureAction.BoxClear -> {
+                                    dragStartScreen = null
+                                    dragEndScreen = null
+                                }
+                                SpaceGestureAction.None -> Unit
+                            }
+                        }
+
+                        if (pressed.size >= 2) {
+                            var sumX = 0f
+                            var sumY = 0f
+                            for (c in pressed) {
+                                sumX += c.position.x
+                                sumY += c.position.y
+                            }
+                            val cx = sumX / pressed.size
+                            val cy = sumY / pressed.size
+                            var spanSum = 0f
+                            for (c in pressed) {
+                                spanSum += hypot(c.position.x - cx, c.position.y - cy)
+                            }
+                            val span = (spanSum / pressed.size) * 2f
+                            val p0 = pressed.first().position
+                            val action = if (wasDownCount < 2) {
+                                arbiter.onPointerDown(pressed.size, p0.x, p0.y, cx, cy, span)
+                            } else {
+                                arbiter.onPointerMove(pressed.size, p0.x, p0.y, cx, cy, span, boxMode)
+                            }
+                            handleAction(action)
+                            event.changes.forEach { it.consume() }
+                            wasDownCount = pressed.size
+                        } else if (pressed.size == 1) {
+                            val p = pressed.first().position
+                            lastSinglePos = p
+                            val action = if (wasDownCount == 0) {
+                                arbiter.onPointerDown(1, p.x, p.y)
+                            } else {
+                                arbiter.onPointerMove(1, p.x, p.y, boxSelectMode = boxMode)
+                            }
+                            handleAction(action)
+                            if (arbiter.state != SpaceGestureState.TAP_CANDIDATE) {
+                                pressed.first().consume()
+                            }
+                            wasDownCount = 1
+                        } else {
+                            val liftPos = event.changes.lastOrNull()?.position ?: lastSinglePos
+                            val action = arbiter.onPointerUp(0, liftPos.x, liftPos.y, boxSelectMode = boxMode)
+                            handleAction(action)
+                            wasDownCount = 0
+                        }
                     }
                 }
             },
     ) {
         val pulse = (sin(simTimeSec * 3.4f) * 0.5f + 0.5f)
-        // Backdrop nebula reacts subtly to Global Infestation Third (0-33, 34-66, 67-100)
         val nebulaTint = when (space.infestationThird) {
             InfestationThird.FERAL -> Color(0xFF131E24)
             InfestationThird.HIVE_PODS -> Color(0xFF1D1D24)
@@ -181,7 +264,6 @@ fun SpaceMapCanvas(
             drawCircle(Color(0xFFD5E4E8).copy(alpha = alpha), sr, Offset(sx, sy))
         }
 
-        // Animated spore drift filaments in Space when Global Infestation enters Hive/Flood World thirds
         if (space.infestationThird.ordinal >= InfestationThird.HIVE_PODS.ordinal) {
             val wisps = if (space.infestationThird == InfestationThird.FLOOD_WORLD) 10 else 5
             for (i in 0 until wisps) {
@@ -206,13 +288,14 @@ fun SpaceMapCanvas(
             worldHeight = space.worldHeight,
             cameraX = spaceCameraX,
             cameraY = spaceCameraY,
+            zoom = spaceZoom,
         )
         val scale = vp.uniformScale
 
         fun toScreen(wx: Float, wy: Float) = Offset(vp.toScreenX(wx), vp.toScreenY(wy))
 
         val dashSeam = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
-        // Subtle moving cyan torus wrap seam lines so wrapped Space clearly reads differently from box-arena Planet
+        // Subtle torus wrap seam lines
         val seamWorldX = WrapMath.delta(spaceCameraX, 0f, space.worldWidth)
         val seamScreenX = size.width * 0.5f + seamWorldX * vp.scaleX
         if (seamScreenX in 0f..size.width) {
@@ -224,7 +307,7 @@ fun SpaceMapCanvas(
             drawLine(Color(0x445FA8D3), Offset(0f, seamScreenY), Offset(size.width, seamScreenY), strokeWidth = 1.6f, pathEffect = dashSeam)
         }
 
-        // Subtle wrapped trade/transit guide lanes connecting the 4 spread-out worlds (shortest wrapped arc)
+        // Trade/transit guide lanes connecting the 4 spread-out worlds (shortest wrapped arc)
         val locs = space.locations
         for (i in locs.indices) {
             for (j in i + 1 until locs.size) {
@@ -234,7 +317,13 @@ fun SpaceMapCanvas(
             }
         }
 
-        // Active RTS order lines for selected UNSC ships & hostile Flood transit arcs
+        val labelCandidates = ArrayList<SpaceLabelCandidate>(24)
+        var maxSelectedEtaSec: Float? = null
+        var selectedEtaDestPos: Offset? = null
+        var selectedEtaDestName: String? = null
+        val selectedShipActors = space.actors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
+
+        // Active RTS order lines + real ETA tracking for selected UNSC ships & hostile Flood transit arcs
         for (actor in space.actors) {
             if (!actor.alive) continue
             val p1 = toScreen(actor.x, actor.y)
@@ -244,6 +333,16 @@ fun SpaceMapCanvas(
                         val p2 = Offset(p1.x + vp.deltaScreenX(actor.x, actor.targetX), p1.y + vp.deltaScreenY(actor.y, actor.targetY))
                         drawLine(Color(0xCCB4CC82), p1, p2, strokeWidth = 2.0f, pathEffect = dashSeam)
                         drawCircle(Color(0xFFB4CC82), 5f, p2, style = Stroke(width = 1.6f))
+                        val eta = SpaceControlsMath.computeTravelEtaSec(
+                            actor.x, actor.y, actor.targetX, actor.targetY, actor.speed,
+                            space.worldWidth, space.worldHeight, arrivalRadius = 18f,
+                        )
+                        val curMax = maxSelectedEtaSec
+                        if (eta != null && (curMax == null || eta > curMax)) {
+                            maxSelectedEtaSec = eta
+                            selectedEtaDestPos = p2
+                            selectedEtaDestName = "ETA ${SpaceControlsMath.formatEta(eta)}"
+                        }
                     }
                     SpaceOrderType.ATTACK -> {
                         val enemy = actor.targetActorId?.let { tid -> space.actors.firstOrNull { it.id == tid && it.alive } }
@@ -252,6 +351,16 @@ fun SpaceMapCanvas(
                         val p2 = Offset(p1.x + vp.deltaScreenX(actor.x, tx), p1.y + vp.deltaScreenY(actor.y, ty))
                         drawLine(Color(0xCCE05246), p1, p2, strokeWidth = 2.2f, pathEffect = dashSeam)
                         drawCircle(Color(0xFFE05246), 6f, p2, style = Stroke(width = 1.8f))
+                        val eta = SpaceControlsMath.computeTravelEtaSec(
+                            actor.x, actor.y, tx, ty, actor.speed,
+                            space.worldWidth, space.worldHeight, arrivalRadius = actor.attackRange.coerceAtLeast(18f),
+                        )
+                        val curMax = maxSelectedEtaSec
+                        if (eta != null && (curMax == null || eta > curMax)) {
+                            maxSelectedEtaSec = eta
+                            selectedEtaDestPos = p2
+                            selectedEtaDestName = "ENGAGE ${SpaceControlsMath.formatEta(eta)}"
+                        }
                     }
                     SpaceOrderType.PATROL -> {
                         val pa = toScreen(actor.patrolAnchorX, actor.patrolAnchorY)
@@ -270,8 +379,23 @@ fun SpaceMapCanvas(
                     }
                     SpaceOrderType.DOCK -> {
                         val p2 = Offset(p1.x + vp.deltaScreenX(actor.x, actor.targetX), p1.y + vp.deltaScreenY(actor.y, actor.targetY))
-                        drawLine(Color(0xCC5FA8D3), p1, p2, strokeWidth = 2.0f, pathEffect = dashSeam)
-                        drawCircle(Color(0xFF5FA8D3), 6f, p2, style = Stroke(width = 1.8f))
+                        drawLine(Color(0xCC5FA8D3), p1, p2, strokeWidth = 2.2f, pathEffect = dashSeam)
+                        drawCircle(Color(0xFF5FA8D3), 7f, p2, style = Stroke(width = 2.0f))
+                        val eta = SpaceControlsMath.computeTravelEtaSec(
+                            actor.x, actor.y, actor.targetX, actor.targetY, actor.speed,
+                            space.worldWidth, space.worldHeight, arrivalRadius = PlaceholderTuning.FLEET_ARRIVAL_RADIUS,
+                        )
+                        val curMax = maxSelectedEtaSec
+                        if (eta != null && (curMax == null || eta > curMax)) {
+                            maxSelectedEtaSec = eta
+                            selectedEtaDestPos = p2
+                            val destName = actor.targetLocationId?.let { id -> space.locations.firstOrNull { it.id == id }?.name }
+                            selectedEtaDestName = if (destName != null) {
+                                "$destName · ETA ${SpaceControlsMath.formatEta(eta)}"
+                            } else {
+                                "ETA ${SpaceControlsMath.formatEta(eta)}"
+                            }
+                        }
                     }
                     else -> Unit
                 }
@@ -281,7 +405,51 @@ fun SpaceMapCanvas(
             }
         }
 
-        // Draw the 4 spread-out destinations + rally pins
+        // Highest-priority label: selected fleet route ETA (or compact selected fleet summary if stationary)
+        val etaPos = selectedEtaDestPos
+        val etaLabel = selectedEtaDestName
+        if (etaPos != null && etaLabel != null) {
+            val etaMeasured = textMeasurer.measure(
+                text = etaLabel,
+                style = TextStyle(color = Color(0xFFE6F4A8), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            )
+            labelCandidates.add(
+                SpaceLabelCandidate(
+                    id = "selected_eta",
+                    kind = SpaceLabelKind.SELECTED_FLEET,
+                    text = etaLabel,
+                    anchorX = etaPos.x,
+                    anchorY = etaPos.y - etaMeasured.size.height - 10f,
+                    width = etaMeasured.size.width + 8f,
+                    height = etaMeasured.size.height + 4f,
+                    colorHex = 0xFFE6F4A8L,
+                    dedupKey = "selected_eta",
+                ),
+            )
+        } else if (selectedShipActors.size > 1) {
+            val avgX = selectedShipActors.map { toScreen(it.x, it.y).x }.average().toFloat()
+            val minY = selectedShipActors.minOf { toScreen(it.x, it.y).y }
+            val text = "${selectedShipActors.size} SHIPS"
+            val m = textMeasurer.measure(
+                text = text,
+                style = TextStyle(color = Color(0xFFE6F4A8), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            )
+            labelCandidates.add(
+                SpaceLabelCandidate(
+                    id = "selected_fleet_count",
+                    kind = SpaceLabelKind.SELECTED_FLEET,
+                    text = text,
+                    anchorX = avgX,
+                    anchorY = minY - 46f,
+                    width = m.size.width + 8f,
+                    height = m.size.height + 4f,
+                    colorHex = 0xFFE6F4A8L,
+                    dedupKey = "selected_fleet_count",
+                ),
+            )
+        }
+
+        // Draw the 4 spread-out destinations + rally pins + queue planet/fleet-count labels
         for (loc in space.locations) {
             val pos = toScreen(loc.x, loc.y)
             val isActive = loc.id == space.activeLocationId
@@ -295,47 +463,60 @@ fun SpaceMapCanvas(
                 drawCircle(Color(0xFFF2B63D), 2.5f, rallyPos)
             }
 
-            val nameColor = if (!loc.floodDiscovered) {
-                Color(0xFFCDE0E8)
+            val nameHex = if (!loc.floodDiscovered) {
+                0xFFCDE0E8L
             } else {
                 when (loc.owner) {
-                    LocationOwner.FLOOD_HELD -> Color(0xFF9BFF5A)
-                    LocationOwner.CONTESTED -> Color(0xFFF2B63D)
-                    LocationOwner.UNSC -> Color(0xFFB4CC82)
-                    LocationOwner.PASSIVE -> Color(0xFFCDE0E8)
+                    LocationOwner.FLOOD_HELD -> 0xFF9BFF5AL
+                    LocationOwner.CONTESTED -> 0xFFF2B63DL
+                    LocationOwner.UNSC -> 0xFFB4CC82L
+                    LocationOwner.PASSIVE -> 0xFFCDE0E8L
                 }
             }
             val measured = textMeasurer.measure(
                 text = loc.name,
-                style = TextStyle(color = nameColor, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = Color(nameHex), fontSize = 11.sp, fontWeight = FontWeight.Bold),
             )
-            val labelY = pos.y + 48f * scale.coerceAtLeast(0.8f)
-            drawText(
-                textLayoutResult = measured,
-                topLeft = Offset(pos.x - measured.size.width * 0.5f, labelY),
-            )
-            val statusStr = when {
-                !loc.floodDiscovered -> "UNSCANNED · SCOUT SECTOR"
-                loc.owner == LocationOwner.FLOOD_HELD -> "HUNGER WORLD 100%"
-                loc.infestationPercent > 0 -> "${loc.owner.label.uppercase()} · ${loc.infestationPercent}% INF"
-                else -> "${loc.owner.label.uppercase()} · DEF ${loc.orbitalDefenseHp.toInt()}"
-            }
-            val subMeasured = textMeasurer.measure(
-                text = statusStr,
-                style = TextStyle(
-                    color = when {
-                        !loc.floodDiscovered -> Color(0xFF9BB0B8)
-                        loc.owner == LocationOwner.FLOOD_HELD -> Color(0xFFE05246)
-                        loc.infestationPercent > 0 -> Color(0xFF9BFF5A)
-                        else -> Color(0xFF9BB0B8)
-                    },
-                    fontSize = 9.sp,
+            val labelY = pos.y + 42f * scale.coerceAtLeast(0.75f)
+            labelCandidates.add(
+                SpaceLabelCandidate(
+                    id = "planet_${loc.id}",
+                    kind = SpaceLabelKind.PLANET_NAME,
+                    text = loc.name,
+                    anchorX = pos.x,
+                    anchorY = labelY,
+                    width = measured.size.width + 6f,
+                    height = measured.size.height + 2f,
+                    colorHex = nameHex,
+                    dedupKey = "planet:${loc.id}",
                 ),
             )
-            drawText(
-                textLayoutResult = subMeasured,
-                topLeft = Offset(pos.x - subMeasured.size.width * 0.5f, labelY + 13f),
-            )
+
+            // Fleet count around this location (shown at far & mid zoom)
+            val shipsNear = space.actors.count {
+                it.alive && it.faction == Faction.UNSC &&
+                    WrapMath.distance(it.x, it.y, loc.x, loc.y, space.worldWidth, space.worldHeight) <= PlaceholderTuning.FLEET_ARRIVAL_RADIUS
+            }
+            if (shipsNear > 0) {
+                val fleetText = "Fleet $shipsNear"
+                val fm = textMeasurer.measure(
+                    text = fleetText,
+                    style = TextStyle(color = Color(0xFF9BC6E8), fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                )
+                labelCandidates.add(
+                    SpaceLabelCandidate(
+                        id = "fleet_count_${loc.id}",
+                        kind = SpaceLabelKind.FLEET_COUNT,
+                        text = fleetText,
+                        anchorX = pos.x,
+                        anchorY = labelY + measured.size.height + 4f,
+                        width = fm.size.width + 6f,
+                        height = fm.size.height + 2f,
+                        colorHex = 0xFF9BC6E8L,
+                        dedupKey = "fleet_count:${loc.id}",
+                    ),
+                )
+            }
         }
 
         // Draw Space Battle Laser / Plasma Tracers
@@ -358,7 +539,8 @@ fun SpaceMapCanvas(
             )
         }
 
-        // Draw controllable ships & detected Flood Space actors with crisp pixel sprites, selection rings & HP bars
+        // Draw controllable ships & detected Flood Space actors with crisp pixel sprites.
+        // Build 1.0.27: NO visible circle on unselected player ships! Thin crisp ring on selected ships only.
         for (actor in space.actors) {
             if (!actor.alive) continue
             if (actor.faction == Faction.FLOOD && !actor.detectedByPlayer) continue
@@ -371,11 +553,10 @@ fun SpaceMapCanvas(
                         color = Color(0x4CB4CC82),
                         radius = actor.attackRange * scale,
                         center = pos,
-                        style = Stroke(width = 1.4f, pathEffect = dashSeam),
+                        style = Stroke(width = 1.2f, pathEffect = dashSeam),
                     )
                 }
-                drawCircle(Color(0x36B4CC82), 29f, pos)
-                drawCircle(Color(0xFFE6F4A8), 29f, pos, style = Stroke(width = 2.6f))
+                drawCircle(Color(0xFFE6F4A8), 26f, pos, style = Stroke(width = 2.0f))
             }
 
             when (actor.kind) {
@@ -398,7 +579,6 @@ fun SpaceMapCanvas(
                 }
                 else -> {
                     val bmp = actor.spriteId?.let { SpriteAtlas.get(it) } ?: defaultEscortBmp
-                    drawCircle(Color(0x38B4CC82), 20f, pos)
                     rotate(heading, pos) {
                         drawImage(bmp, IntOffset((pos.x - 13f).roundToInt(), (pos.y - 26f).roundToInt()), IntSize(26, 52), filterQuality = FilterQuality.None)
                     }
@@ -422,9 +602,72 @@ fun SpaceMapCanvas(
                 drawRect(Color(0xDD101510), Offset(pos.x + 14f, pos.y - 28f), Size(gTag.size.width + 4f, gTag.size.height + 2f))
                 drawText(gTag, topLeft = Offset(pos.x + 16f, pos.y - 27f))
             }
+
+            // Single combined ship name + cargo count label (shown at mid/close zoom only via layoutSpaceLabels)
+            if (actor.faction == Faction.UNSC) {
+                val cargoSuffix = if (actor.kind == SpaceActorKind.UNSC_TRANSPORT && actor.cargoUnits.isNotEmpty()) {
+                    " (${actor.cargoUnits.size})"
+                } else {
+                    ""
+                }
+                val shipText = "${actor.label}$cargoSuffix"
+                val sm = textMeasurer.measure(
+                    text = shipText,
+                    style = TextStyle(color = if (actor.selected) Color(0xFFE6F4A8) else Color(0xFFD5E4E8), fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                )
+                labelCandidates.add(
+                    SpaceLabelCandidate(
+                        id = "ship_${actor.id}",
+                        kind = SpaceLabelKind.SHIP_NAME_CARGO,
+                        text = shipText,
+                        anchorX = pos.x,
+                        anchorY = pos.y + 30f,
+                        width = sm.size.width + 6f,
+                        height = sm.size.height + 2f,
+                        colorHex = if (actor.selected) 0xFFE6F4A8L else 0xFFD5E4E8L,
+                        dedupKey = "ship:${actor.id}",
+                    ),
+                )
+            }
         }
 
-        // Box-select marquee overlay in Space (unified with Planet!)
+        // Resolve and draw non-overlapping zoom-aware labels
+        val placedLabels = SpaceControlsMath.layoutSpaceLabels(
+            zoom = spaceZoom,
+            canvasWidth = size.width,
+            canvasHeight = size.height,
+            candidates = labelCandidates,
+        )
+        for (placed in placedLabels) {
+            val c = placed.candidate
+            val fontSize = when (c.kind) {
+                SpaceLabelKind.PLANET_NAME -> 11.sp
+                SpaceLabelKind.SELECTED_FLEET -> 10.sp
+                SpaceLabelKind.FLEET_COUNT -> 9.sp
+                SpaceLabelKind.SHIP_NAME_CARGO -> 9.sp
+            }
+            val weight = when (c.kind) {
+                SpaceLabelKind.PLANET_NAME, SpaceLabelKind.SELECTED_FLEET, SpaceLabelKind.FLEET_COUNT -> FontWeight.Bold
+                SpaceLabelKind.SHIP_NAME_CARGO -> FontWeight.SemiBold
+            }
+            val measured = textMeasurer.measure(
+                text = c.text,
+                style = TextStyle(color = Color(c.colorHex), fontSize = fontSize, fontWeight = weight),
+            )
+            if (c.kind == SpaceLabelKind.SELECTED_FLEET || c.kind == SpaceLabelKind.SHIP_NAME_CARGO) {
+                drawRect(
+                    color = Color(0xB8080D10),
+                    topLeft = Offset(placed.left, placed.top),
+                    size = Size(placed.width, placed.height),
+                )
+            }
+            drawText(
+                textLayoutResult = measured,
+                topLeft = Offset(placed.left + (placed.width - measured.size.width) * 0.5f, placed.top + 1f),
+            )
+        }
+
+        // Box-select marquee overlay in Space (only in BOX_SELECT mode)
         val bs = dragStartScreen
         val be = dragEndScreen
         if (bs != null && be != null && mode == InteractionMode.BOX_SELECT) {
@@ -462,7 +705,6 @@ private fun DrawScope.drawStrategicLocation(
         drawCircle(Color(0x33F2B63D), r * 1.48f, pos)
     }
 
-    // Orbital defense perimeter arc when online and scanned
     if (loc.floodDiscovered && loc.orbitalDefenseHp > 0f && loc.owner != LocationOwner.FLOOD_HELD) {
         drawCircle(
             color = Color(0x667BE8F8),
@@ -486,7 +728,6 @@ private fun DrawScope.drawStrategicLocation(
     }
 
     if (loc.biome == LocationBiome.RING) {
-        // Larger detailed Halo Ring installation with glowing metallic inner band (starts NOT consumed!)
         drawCircle(darkCol, r, pos, style = Stroke(width = 10f))
         drawCircle(baseCol, r * 0.90f, pos, style = Stroke(width = 7f))
         drawCircle(Color(0xFF0A1014), r * 0.62f, pos)
@@ -500,7 +741,6 @@ private fun DrawScope.drawStrategicLocation(
         drawLine(hiCol.copy(alpha = 0.30f), Offset(pos.x - r * 0.45f, pos.y - r * 0.35f), Offset(pos.x + r * 0.35f, pos.y + r * 0.22f), strokeWidth = 3f)
     }
 
-    // Biomass corruption blotches scale proportionally to infestation % (hidden until sector discovered!)
     if (loc.floodDiscovered && loc.infestationPercent > 0) {
         val ratio = loc.infestationPercent / 100f
         repeat((2 + ratio * 7).toInt()) { idx ->

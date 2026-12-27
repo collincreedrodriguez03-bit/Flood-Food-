@@ -1,6 +1,6 @@
 # Void Hunger
 
-**Current Version:** `Build 1.0.26` (`versionName = "1.0.26"`, `versionCode = 1026`)
+**Current Version:** `Build 1.0.27` (`versionName = "1.0.27"`, `versionCode = 1027`)
 
 Void Hunger is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -74,7 +74,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > void_hunger_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.26`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `void_hunger_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.27`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `void_hunger_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -83,6 +83,6 @@ Include: Build version (`Build 1.0.26`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.26 — Safety truth 2: authoritative BuildInfo from BuildConfig, complete pause input/camera/selection suppression, foreground+background sim loop freeze, explicit double-tap-guarded retry confirm
+   Build 1.0.27 — Space controls + readability: unified pinch/pan/tap/box-select gesture arbiter, 48dp screen-space hit-testing, zoom-aware non-overlapping labels, collapsed touch-blocking planet panel, multi-ship Land & single cargo readout
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.
