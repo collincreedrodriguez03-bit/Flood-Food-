@@ -27,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,19 @@ import com.example.ui.theme.MetalBorder
 import com.example.ui.theme.PanelDark
 import com.example.ui.theme.UnscOliveBright
 import com.example.ui.theme.VoidSlate
+
+/**
+ * Build 1.0.25 (Item 1): Consumes all raw pointer events (taps, drags, pinches, multi-touch)
+ * on an overlay backdrop sibling so zero touches leak through to BattlefieldCanvas or SpaceOverlayHud.
+ */
+internal fun Modifier.consumeBackgroundTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            event.changes.forEach { it.consume() }
+        }
+    }
+}
 
 @Composable
 fun SettingsDialog(
@@ -55,6 +70,7 @@ fun SettingsDialog(
             .testTag("settings_overlay"),
         contentAlignment = Alignment.Center,
     ) {
+        Spacer(modifier = Modifier.fillMaxSize().consumeBackgroundTouches())
         Surface(
             color = PanelDark,
             shape = MaterialTheme.shapes.medium,

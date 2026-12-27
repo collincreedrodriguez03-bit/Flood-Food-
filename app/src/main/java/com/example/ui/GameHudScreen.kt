@@ -116,6 +116,9 @@ fun GameHudScreen(
     onBackClick: () -> Unit = onBackToMenu,
     onConfirmReturnToMenu: () -> Unit = onBackToMenu,
     onCancelReturnToMenu: () -> Unit = {},
+    onRequestRetry: () -> Unit = {},
+    onConfirmRetry: () -> Unit = {},
+    onCancelRetry: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onTogglePause: () -> Unit,
     onSaveGame: () -> Unit = {},
@@ -994,12 +997,16 @@ fun GameHudScreen(
             }
         }
 
-        // --- Pause Overlay ---
+        // --- Pause Overlay (Build 1.0.25: consumes all touches so nothing leaks to canvas/HUD) ---
         if (snap.phase == GamePhase.PAUSED) {
             Box(
-                modifier = Modifier.fillMaxSize().background(Color(0x990B0E0C)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x990B0E0C))
+                    .testTag("pause_overlay"),
                 contentAlignment = Alignment.Center,
             ) {
+                Spacer(modifier = Modifier.fillMaxSize().consumeBackgroundTouches())
                 Surface(
                     color = PanelDark,
                     shape = MaterialTheme.shapes.medium,
@@ -1025,7 +1032,10 @@ fun GameHudScreen(
                             onClick = onSaveGame,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_save_game_button"),
                         ) { Text(stringResource(R.string.action_save_game)) }
-                        OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        OutlinedButton(
+                            onClick = onRequestRetry,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_retry_button"),
+                        ) {
                             Text(stringResource(R.string.action_retry))
                         }
                         OutlinedButton(
@@ -1041,70 +1051,46 @@ fun GameHudScreen(
 
         // --- Build 1.0.24: Confirm Exit to Menu (Unsaved Progress Warning) ---
         if (state.showExitConfirmDialog) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xBB070A08))
-                    .clickable(enabled = true, onClick = onCancelReturnToMenu)
-                    .testTag("exit_confirm_overlay"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    color = PanelDark,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .padding(20.dp)
-                        .widthIn(min = 280.dp, max = 380.dp)
-                        .border(1.5.dp, AlertAmber, MaterialTheme.shapes.medium)
-                        .clickable(enabled = false) {}
-                        .testTag("exit_confirm_dialog"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            "LEAVE MATCH?",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = AlertAmber,
-                        )
-                        Text(
-                            "Unsaved progress will be lost if you return to the main menu.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelReturnToMenu,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("exit_confirm_cancel_button"),
-                            ) {
-                                Text("CANCEL")
-                            }
-                            Button(
-                                onClick = onConfirmReturnToMenu,
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("exit_confirm_ok_button"),
-                                colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
-                            ) {
-                                Text("EXIT")
-                            }
-                        }
-                    }
-                }
-            }
+            ConfirmActionDialog(
+                title = "LEAVE MATCH?",
+                message = "Unsaved progress will be lost if you return to the main menu.",
+                confirmLabel = "EXIT",
+                overlayTag = "exit_confirm_overlay",
+                dialogTag = "exit_confirm_dialog",
+                cancelTag = "exit_confirm_cancel_button",
+                confirmTag = "exit_confirm_ok_button",
+                onCancel = onCancelReturnToMenu,
+                onConfirm = onConfirmReturnToMenu,
+            )
         }
 
-        // --- Victory / Defeat Overlay ---
+        // --- Build 1.0.25 (Item 2): Confirm Retry from Pause (same unsaved-progress warning as Menu) ---
+        if (state.showRetryConfirmDialog) {
+            ConfirmActionDialog(
+                title = "RESTART MATCH?",
+                message = "Unsaved progress will be lost if you restart this match.",
+                confirmLabel = "RETRY",
+                overlayTag = "retry_confirm_overlay",
+                dialogTag = "retry_confirm_dialog",
+                cancelTag = "retry_confirm_cancel_button",
+                confirmTag = "retry_confirm_ok_button",
+                onCancel = onCancelRetry,
+                onConfirm = onConfirmRetry,
+            )
+        }
+
+        // --- Victory / Defeat Overlay (Build 1.0.25: consumes all touches) ---
         if (snap.phase == GamePhase.VICTORY || snap.phase == GamePhase.DEFEAT) {
             val isWin = snap.phase == GamePhase.VICTORY
             val accent = if (isWin) UnscOliveBright else AlertRed
             Box(
-                modifier = Modifier.fillMaxSize().background(Color(0xBB0A0D0B)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xBB0A0D0B))
+                    .testTag("end_state_overlay"),
                 contentAlignment = Alignment.Center,
             ) {
+                Spacer(modifier = Modifier.fillMaxSize().consumeBackgroundTouches())
                 Surface(
                     color = PanelDark,
                     shape = MaterialTheme.shapes.medium,
@@ -1156,12 +1142,14 @@ fun GameHudScreen(
             }
         }
 
-        // --- 2-Second Ship Travel / Landing Fade Transition Overlay (LOCKED rule) ---
+        // --- 2-Second Ship Travel / Landing Fade Transition Overlay (LOCKED rule; Build 1.0.25 consumes all touches) ---
         if (state.transitionAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = state.transitionAlpha.coerceIn(0f, 1f))),
+                    .background(Color.Black.copy(alpha = state.transitionAlpha.coerceIn(0f, 1f)))
+                    .consumeBackgroundTouches()
+                    .testTag("travel_transition_overlay"),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1207,6 +1195,7 @@ private fun InfestationHelpDialog(
             .fillMaxSize()
             .background(Color(0xAA070A08))
             .clickable(onClickLabel = "Close infestation info", onClick = onDismiss)
+            .consumeBackgroundTouches()
             .testTag("infestation_help_overlay"),
         contentAlignment = Alignment.Center,
     ) {
@@ -1354,6 +1343,78 @@ private fun LogisticsPill(
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
         Text(value, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = color, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun ConfirmActionDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    overlayTag: String,
+    dialogTag: String,
+    cancelTag: String,
+    confirmTag: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xBB070A08))
+            .testTag(overlayTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(enabled = true, onClick = onCancel)
+                .consumeBackgroundTouches(),
+        )
+        Surface(
+            color = PanelDark,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .padding(20.dp)
+                .widthIn(min = 280.dp, max = 380.dp)
+                .border(1.5.dp, AlertAmber, MaterialTheme.shapes.medium)
+                .testTag(dialogTag),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = AlertAmber,
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag(cancelTag),
+                    ) {
+                        Text("CANCEL")
+                    }
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag(confirmTag),
+                        colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
+                    ) {
+                        Text(confirmLabel)
+                    }
+                }
+            }
+        }
     }
 }
 

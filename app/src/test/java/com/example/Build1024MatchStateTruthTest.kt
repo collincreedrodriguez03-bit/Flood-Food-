@@ -80,10 +80,13 @@ class Build1024MatchStateTruthTest {
 
             // Simulate ON_STOP / app backgrounding
             vm.onAppBackgrounded()
+            kotlinx.coroutines.runBlocking { vm.flushPendingSaves() }
             assertEquals("Backgrounding must pause immediately", GamePhase.PAUSED, vm.uiState.value.snapshot.phase)
-            assertTrue("Backgrounding must autosave when save dir attached", vm.uiState.value.hasSaveGame)
-            val saveFile = File(saveDir, "flood_food_save_v1.json")
-            assertTrue("Autosave file must exist on disk", saveFile.exists() && saveFile.length() > 0L)
+            assertTrue("Backgrounding must write to separate autosave slot", vm.uiState.value.hasAutosave)
+            val autosaveFile = File(saveDir, GameViewModel.AUTOSAVE_FILE_NAME)
+            val manualSaveFile = File(saveDir, GameViewModel.MANUAL_SAVE_FILE_NAME)
+            assertTrue("Autosave file must exist on disk", autosaveFile.exists() && autosaveFile.length() > 0L)
+            assertFalse("Background autosave must not create/overwrite manual save slot", manualSaveFile.exists())
 
             // Advancing simulation while paused after stop must produce zero jump
             val simField = GameViewModel::class.java.getDeclaredField("sim").apply { isAccessible = true }

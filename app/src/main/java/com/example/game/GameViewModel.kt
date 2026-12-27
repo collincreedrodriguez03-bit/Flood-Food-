@@ -12,16 +12,22 @@ import com.example.game.sim.InteractionMode
 import com.example.game.sim.OrbitalOrderResult
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.ProducibleUnitSpec
+import com.example.game.sim.SafeSaveWriter
 import com.example.game.sim.SimSnapshot
 import com.example.game.sim.SpaceCatalog
 import com.example.game.sim.WrapMath
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import kotlin.random.Random
 
@@ -77,10 +83,13 @@ data class GameUiState(
     val orbitalTargetingRemainingSec: Float = 0f,
     val orbitalPreviewWorld: Pair<Float, Float>? = null,
     val crashRecoveryNotice: String? = null,
-    // Build 1.0.16: versioned local save availability
+    // Build 1.0.16/1.0.25: separate manual save and background autosave availability
     val hasSaveGame: Boolean = false,
+    val hasAutosave: Boolean = false,
     // Build 1.0.24: unsaved-progress confirmation when leaving active/paused match to menu
     val showExitConfirmDialog: Boolean = false,
+    // Build 1.0.25 (Item 2): unsaved-progress confirmation when restarting from Pause
+    val showRetryConfirmDialog: Boolean = false,
 )
 
 class GameViewModel : ViewModel() {
@@ -94,14 +103,22 @@ class GameViewModel : ViewModel() {
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
+    @Volatile
     private var toastTtl = 0f
     private var isTransitioning = false
     private var fpsFrameCount = 0
     private var fpsAccumSec = 0f
     private var planetViewportW = 1920f
     private var planetViewportH = 1080f
-    private var saveFile: File? = null
+    private var manualSaveFile: File? = null
+    private var autosaveFile: File? = null
     private var simAccumulatorSec = 0f
+    private var isAppInForeground = true
+    private var resetFrameClock = false
+    private var autosavedThisPauseCycle = false
+    private val saveMutex = Mutex()
+    private var pendingSaveJob: Job? = null
+    internal var saveDispatcher: CoroutineDispatcher = Dispatchers.IO
 
     init {
         viewModelScope.launch {
@@ -109,6 +126,12 @@ class GameViewModel : ViewModel() {
             while (true) {
                 delay(16L)
                 val nowNs = System.nanoTime()
+                if (resetFrameClock) {
+                    lastNs = nowNs
+                    resetFrameClock = false
+                    simAccumulatorSec = 0f
+                    continue
+                }
                 val rawDt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNs = nowNs
 
@@ -148,7 +171,14 @@ class GameViewModel : ViewModel() {
                     }
                 }
 
-                if (state.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
+                if (isAppInForeground &&
+                    state.screen == AppScreen.GAME &&
+                    sim.phase == GamePhase.PLAYING &&
+                    !state.showSettingsDialog &&
+                    !state.showExitConfirmDialog &&
+                    !state.showRetryConfirmDialog &&
+                    !isTransitioning
+                ) {
                     try {
                         // Build 1.0.16 fixed-timestep simulation accumulator independent of frame rate
                         simAccumulatorSec += rawDt * state.speedMultiplier
@@ -215,64 +245,137 @@ class GameViewModel : ViewModel() {
     }
 
     fun attachSaveDirectory(dir: File) {
-        val file = File(dir, "flood_food_save_v1.json")
-        saveFile = file
-        _uiState.update { it.copy(hasSaveGame = file.exists() && file.length() > 0L) }
+        val manual = File(dir, MANUAL_SAVE_FILE_NAME)
+        val auto = File(dir, AUTOSAVE_FILE_NAME)
+        manualSaveFile = manual
+        autosaveFile = auto
+        _uiState.update {
+            it.copy(
+                hasSaveGame = manual.exists() && manual.length() > 0L,
+                hasAutosave = auto.exists() && auto.length() > 0L,
+            )
+        }
     }
 
-    fun saveGame(): Boolean = writeSaveFile(showFeedback = true)
-
-    private fun writeSaveFile(showFeedback: Boolean): Boolean {
-        val file = saveFile ?: run {
-            if (showFeedback) showToast("SAVE UNAVAILABLE (NO STORAGE DIR)")
+    /** Manual save (Pause -> SAVE GAME). Never touches autosave file. Writes atomically off main thread. */
+    fun saveGame(): Boolean {
+        val file = manualSaveFile ?: run {
+            showToast("SAVE UNAVAILABLE (NO STORAGE DIR)")
             return false
         }
-        return try {
-            val json = sim.saveToJson()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(json)
-            if (file.exists()) file.delete()
-            check(tmp.renameTo(file)) { "Could not finalize save file rename" }
-            _uiState.update { it.copy(hasSaveGame = true) }
-            if (showFeedback) showToast("GAME SAVED (SEED ${sim.worldSeed})")
-            true
+        return enqueueAtomicSave(file = file, isManual = true, showFeedback = true)
+    }
+
+    /** Background autosave. Writes ONLY to separate autosave file — NEVER overwrites manual save. */
+    private fun autosaveToSeparateSlot(): Boolean {
+        val file = autosaveFile ?: return false
+        return enqueueAtomicSave(file = file, isManual = false, showFeedback = false)
+    }
+
+    private fun enqueueAtomicSave(file: File, isManual: Boolean, showFeedback: Boolean): Boolean {
+        val json = try {
+            sim.saveToJson()
         } catch (t: Throwable) {
-            recordCrashGuard("save_game", t)
+            recordCrashGuard(if (isManual) "save_game" else "autosave", t)
             if (showFeedback) {
                 _uiState.update { it.copy(crashRecoveryNotice = "Save failed: ${t.message ?: t.javaClass.simpleName}") }
             }
-            false
+            return false
         }
+        val seedSnapshot = sim.worldSeed
+        val previousJob = pendingSaveJob
+        pendingSaveJob = viewModelScope.launch(saveDispatcher) {
+            previousJob?.join()
+            try {
+                saveMutex.withLock {
+                    SafeSaveWriter.writeAtomic(file, json)
+                }
+                _uiState.update {
+                    if (isManual) it.copy(hasSaveGame = true) else it.copy(hasAutosave = true)
+                }
+                if (showFeedback) showToast("GAME SAVED (SEED $seedSnapshot)")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                recordCrashGuard(if (isManual) "save_game" else "autosave", t)
+                if (showFeedback) {
+                    _uiState.update { it.copy(crashRecoveryNotice = "Save failed: ${t.message ?: t.javaClass.simpleName}") }
+                }
+            }
+        }
+        return true
+    }
+
+    /** Awaits any in-flight background save write (used by tests for deterministic verification). */
+    suspend fun flushPendingSaves() {
+        pendingSaveJob?.join()
     }
 
     /**
-     * Build 1.0.24: Immediately pauses an active match when the app backgrounds/stops,
-     * zeroes accumulated frame time to prevent jumps, and safely autosaves if storage is ready.
+     * Build 1.0.24 / 1.0.25: Immediately pauses an active match when the app loses foreground
+     * (onPause / onStop / onWindowFocusChanged(false) — covers Home, recents/app-switch, and
+     * split-screen/multi-window), zeroes accumulated frame time, and writes at most one
+     * autosave per pause cycle to the SEPARATE autosave slot so manual saves stay untouched.
      */
-    fun onAppBackgrounded() {
+    fun onAppBackgrounded(triggerAutosave: Boolean = true) {
+        isAppInForeground = false
         simAccumulatorSec = 0f
+        resetFrameClock = true
         if (_uiState.value.screen != AppScreen.GAME) return
         val wasPlaying = sim.phase == GamePhase.PLAYING
         if (wasPlaying) {
             sim.pauseGame()
         }
-        if (sim.phase == GamePhase.PAUSED && saveFile != null) {
-            writeSaveFile(showFeedback = false)
+        if (triggerAutosave && !autosavedThisPauseCycle && sim.phase == GamePhase.PAUSED && autosaveFile != null) {
+            autosavedThisPauseCycle = true
+            autosaveToSeparateSlot()
         }
         syncSnapshot()
     }
 
+    /**
+     * Build 1.0.25: Restores foreground flag and resets frame clock WITHOUT auto-resuming.
+     * Returning to the app always shows the paused match until the player taps Resume.
+     */
+    fun onAppResumed() {
+        isAppInForeground = true
+        simAccumulatorSec = 0f
+        resetFrameClock = true
+        syncSnapshot()
+    }
+
     fun continueGame() {
-        val file = saveFile ?: return
-        if (!file.exists()) {
-            _uiState.update { it.copy(hasSaveGame = false) }
+        val manual = manualSaveFile
+        val auto = autosaveFile
+        val target = when {
+            manual != null && manual.exists() && manual.length() > 0L -> manual
+            auto != null && auto.exists() && auto.length() > 0L -> auto
+            else -> null
+        } ?: run {
+            _uiState.update { it.copy(hasSaveGame = false, hasAutosave = false) }
             showToast("NO SAVE FILE FOUND")
             return
         }
+        loadFromSaveFile(target, label = if (target == manual) "LOADED SAVE" else "LOADED AUTOSAVE")
+    }
+
+    fun continueAutosave() {
+        val auto = autosaveFile ?: return
+        if (!auto.exists() || auto.length() == 0L) {
+            _uiState.update { it.copy(hasAutosave = false) }
+            showToast("NO AUTOSAVE FOUND")
+            return
+        }
+        loadFromSaveFile(auto, label = "LOADED AUTOSAVE")
+    }
+
+    private fun loadFromSaveFile(file: File, label: String) {
         try {
             val json = file.readText()
             sim.loadFromJson(json)
             simAccumulatorSec = 0f
+            resetFrameClock = true
+            autosavedThisPauseCycle = false
             _uiState.update {
                 it.copy(
                     screen = AppScreen.GAME,
@@ -286,12 +389,14 @@ class GameViewModel : ViewModel() {
                     buildGhost = null,
                     rallyBuildingId = null,
                     showEventLog = false,
+                    showExitConfirmDialog = false,
+                    showRetryConfirmDialog = false,
                     orbitalTargetingRemainingSec = 0f,
                     orbitalPreviewWorld = null,
                     crashRecoveryNotice = null,
                 )
             }
-            showToast("LOADED SAVE (SEED ${sim.worldSeed})")
+            showToast("$label (SEED ${sim.worldSeed})")
         } catch (t: Throwable) {
             recordCrashGuard("load_game", t)
             _uiState.update {
@@ -302,6 +407,8 @@ class GameViewModel : ViewModel() {
 
     fun startSlice1() {
         simAccumulatorSec = 0f
+        resetFrameClock = true
+        autosavedThisPauseCycle = false
         sim.reset(startPlaying = true, newSeed = Random.nextInt(100_000, 999_999))
         _uiState.update {
             it.copy(
@@ -320,6 +427,8 @@ class GameViewModel : ViewModel() {
                 showSpaceDestPanel = false,
                 showSpaceInfoCard = false,
                 showEventLog = false,
+                showExitConfirmDialog = false,
+                showRetryConfirmDialog = false,
                 orderToast = null,
                 transitionAlpha = 0f,
                 transitionTitle = null,
@@ -329,6 +438,21 @@ class GameViewModel : ViewModel() {
                 crashRecoveryNotice = null,
             )
         }
+    }
+
+    private fun isGameplayInputAllowed(): Boolean {
+        val s = _uiState.value
+        return s.screen == AppScreen.GAME &&
+            sim.phase == GamePhase.PLAYING &&
+            !s.showSettingsDialog &&
+            !s.showExitConfirmDialog &&
+            !s.showRetryConfirmDialog &&
+            !isTransitioning
+    }
+
+    companion object {
+        const val MANUAL_SAVE_FILE_NAME = "flood_food_save_v1.json"
+        const val AUTOSAVE_FILE_NAME = "flood_food_autosave_v1.json"
     }
 
     fun toggleSpaceView() {
@@ -376,6 +500,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun onSpaceTap(worldX: Float, worldY: Float) = safeSimCall("space_tap") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
         val state = _uiState.value
         val wx = WrapMath.wrap(worldX, SpaceCatalog.SPACE_WIDTH)
         val wy = WrapMath.wrap(worldY, SpaceCatalog.SPACE_HEIGHT)
@@ -445,6 +570,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun onSpaceBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) = safeSimCall("space_box_select") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
         val count = sim.selectSpaceBox(wx1, wy1, wx2, wy2)
         showToast(if (count > 0) "SELECTED $count SHIP(S)" else "NO SHIPS IN BOX")
         _uiState.update { it.copy(spaceMode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
@@ -506,6 +632,7 @@ class GameViewModel : ViewModel() {
 
     fun toggleOrbitalSupportMode() {
         safeSimCall("toggle_orbital") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val state = _uiState.value
             if (state.mode == InteractionMode.ORBITAL_SUPPORT) {
                 cancelOrbitalSupportMode()
@@ -556,6 +683,7 @@ class GameViewModel : ViewModel() {
 
     fun orderEmbarkToTransport() {
         safeSimCall("embark_order") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val msg = sim.orderSelectedEmbark()
             showToast(msg)
             syncSnapshot()
@@ -564,6 +692,7 @@ class GameViewModel : ViewModel() {
 
     fun unloadSelectedTransport() {
         safeSimCall("unload_transport") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val transportId = sim.snapshot().selectedTransport?.entityId ?: sim.findTransport()?.id
             if (transportId == null) {
                 showToast("NO TRANSPORT SELECTED")
@@ -577,6 +706,7 @@ class GameViewModel : ViewModel() {
 
     fun liftSelectedTransportToOrbit() {
         safeSimCall("lift_to_orbit") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val transportId = sim.snapshot().selectedTransport?.entityId ?: sim.findTransport()?.id
             if (transportId == null) {
                 showToast("NO DROPSHIP TRANSPORT TO LIFT")
@@ -590,6 +720,7 @@ class GameViewModel : ViewModel() {
 
     fun landTransportFromSpace(spaceActorId: Int? = null) {
         safeSimCall("land_transport") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val result = sim.landSpaceTransportWithResult(spaceActorId)
             if (result.ok) {
                 _uiState.update {
@@ -611,6 +742,7 @@ class GameViewModel : ViewModel() {
 
     fun toggleAirDockSelected() {
         safeSimCall("toggle_air_dock") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val id = sim.snapshot().selectedTransport?.entityId ?: sim.entities.firstOrNull { it.selected && it.isAirUnit() }?.id
             if (id != null && sim.toggleAirDock(id)) {
                 val docked = sim.entities.firstOrNull { it.id == id }?.isAirDocked == true
@@ -623,6 +755,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun orderEscort() {
+        if (!isGameplayInputAllowed()) return
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             val ok = sim.orderSpaceEscort()
             val lockedMsg = sim.lockedConvoyReasonForSelected()
@@ -642,6 +775,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun orderDockOrClaim() {
+        if (!isGameplayInputAllowed()) return
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             val targetId = sim.selectedLocationId ?: sim.activeLocationId
             val ok = sim.orderSpaceDockAt(targetId)
@@ -658,18 +792,21 @@ class GameViewModel : ViewModel() {
     }
 
     fun sendFleetStrike(locationId: String) {
+        if (!isGameplayInputAllowed()) return
         val result = sim.sendFleetStrikeWithResult(locationId)
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun sendTransportConvoy(locationId: String) {
+        if (!isGameplayInputAllowed()) return
         val result = sim.sendTransportConvoyWithResult(locationId)
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun reinforceOrbitalDefense(locationId: String) {
+        if (!isGameplayInputAllowed()) return
         if (sim.reinforceOrbitalDefense(locationId)) {
             showToast("ORBITAL DEFENSE REINFORCED [PH]")
         } else {
@@ -685,7 +822,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun travelOrLandAtLocation(locationId: String) {
-        if (isTransitioning) return
+        if (isTransitioning || !isGameplayInputAllowed()) return
         val loc = sim.strategicLocations.firstOrNull { it.id == locationId } ?: return
         val isCurrent = loc.id == sim.activeLocationId
         val hasFleet = sim.playerSpaceVehicles > 0
@@ -777,6 +914,7 @@ class GameViewModel : ViewModel() {
     fun navigateBack() {
         _uiState.update {
             when {
+                it.showRetryConfirmDialog -> it.copy(showRetryConfirmDialog = false)
                 it.showExitConfirmDialog -> it.copy(showExitConfirmDialog = false)
                 it.showSettingsDialog -> it.copy(showSettingsDialog = false)
                 it.screen == AppScreen.SPRITE_SHEET || it.screen == AppScreen.UNIT_INDEX || it.screen == AppScreen.HOW_TO_PLAY ->
@@ -809,6 +947,7 @@ class GameViewModel : ViewModel() {
                         snapshot = sim.snapshot(),
                         showEventLog = false,
                         showExitConfirmDialog = false,
+                        showRetryConfirmDialog = false,
                         orbitalTargetingRemainingSec = 0f,
                         orbitalPreviewWorld = null,
                     )
@@ -825,7 +964,13 @@ class GameViewModel : ViewModel() {
         ) {
             simAccumulatorSec = 0f
             sim.pauseGame()
-            _uiState.update { it.copy(showExitConfirmDialog = true, snapshot = sim.snapshot()) }
+            _uiState.update {
+                it.copy(
+                    showExitConfirmDialog = true,
+                    showRetryConfirmDialog = false,
+                    snapshot = sim.snapshot(),
+                )
+            }
         } else {
             returnToMenu()
         }
@@ -839,8 +984,37 @@ class GameViewModel : ViewModel() {
         returnToMenu()
     }
 
+    /** Build 1.0.25 (Item 2): Pause Retry opens the same unsaved-progress confirmation as Menu. */
+    fun requestRetryMatch() {
+        if (_uiState.value.screen == AppScreen.GAME &&
+            (sim.phase == GamePhase.PLAYING || sim.phase == GamePhase.PAUSED)
+        ) {
+            simAccumulatorSec = 0f
+            sim.pauseGame()
+            _uiState.update {
+                it.copy(
+                    showRetryConfirmDialog = true,
+                    showExitConfirmDialog = false,
+                    snapshot = sim.snapshot(),
+                )
+            }
+        } else {
+            startSlice1()
+        }
+    }
+
+    fun cancelRetryMatch() {
+        _uiState.update { it.copy(showRetryConfirmDialog = false, snapshot = sim.snapshot()) }
+    }
+
+    fun confirmRetryMatch() {
+        startSlice1()
+    }
+
     fun returnToMenu() {
         simAccumulatorSec = 0f
+        resetFrameClock = true
+        autosavedThisPauseCycle = false
         sim.reset(startPlaying = false)
         _uiState.update {
             it.copy(
@@ -853,6 +1027,7 @@ class GameViewModel : ViewModel() {
                 rallyBuildingId = null,
                 showEventLog = false,
                 showExitConfirmDialog = false,
+                showRetryConfirmDialog = false,
             )
         }
     }
@@ -860,7 +1035,14 @@ class GameViewModel : ViewModel() {
     fun retrySlice1() = startSlice1()
 
     fun togglePause() {
+        val before = sim.phase
         sim.togglePause()
+        simAccumulatorSec = 0f
+        resetFrameClock = true
+        if (before == GamePhase.PAUSED && sim.phase == GamePhase.PLAYING) {
+            isAppInForeground = true
+            autosavedThisPauseCycle = false
+        }
         syncSnapshot()
     }
 
@@ -884,6 +1066,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleBuildMenu() {
+        if (!isGameplayInputAllowed() && !_uiState.value.showBuildMenu) return
         _uiState.update {
             val open = !it.showBuildMenu
             it.copy(
@@ -896,6 +1079,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun startBuildGhost(type: BuildingType) {
+        if (!isGameplayInputAllowed()) return
         val cam = _uiState.value.camera
         val sx = sim.snapBuildCoord(type, cam.x, sim.worldWidth)
         val sy = sim.snapBuildCoord(type, cam.y, sim.worldHeight)
@@ -912,6 +1096,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun moveBuildGhost(rawX: Float, rawY: Float) {
+        if (!isGameplayInputAllowed()) return
         val g = _uiState.value.buildGhost ?: return
         val sx = sim.snapBuildCoord(g.buildingType, rawX, sim.worldWidth)
         val sy = sim.snapBuildCoord(g.buildingType, rawY, sim.worldHeight)
@@ -922,6 +1107,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun confirmBuildGhost() {
+        if (!isGameplayInputAllowed()) return
         val g = _uiState.value.buildGhost ?: return
         val placed = sim.placeBuilding(g.buildingType, g.worldX, g.worldY)
         if (placed == null) {
@@ -960,6 +1146,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun startSetRally(buildingId: Int) {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             it.copy(mode = InteractionMode.SET_RALLY, rallyBuildingId = buildingId, buildGhost = null, showBuildMenu = false)
         }
@@ -967,6 +1154,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun queueUnit(buildingId: Int, spec: ProducibleUnitSpec) = safeSimCall("queue_unit") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
         val cap = spec.maxAllowed
         val ok = sim.queueUnit(buildingId, spec)
         val eliteLock = sim.eliteLockReason()
@@ -985,6 +1173,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun cancelQueueItem(buildingId: Int, queueItemId: Int) = safeSimCall("cancel_queue") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
         if (sim.cancelQueueItem(buildingId, queueItemId)) {
             showToast("REFUNDED")
         }
@@ -992,41 +1181,50 @@ class GameViewModel : ViewModel() {
     }
 
     fun autoStaffBuildings() {
+        if (!isGameplayInputAllowed()) return
         val result = sim.staffSelectedOrIdleWithResult()
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun staffBuildingPlus(buildingId: Int) {
+        if (!isGameplayInputAllowed()) return
         val result = sim.staffBuildingPlus(buildingId)
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun staffBuildingMinus(buildingId: Int, setAutoOff: Boolean = false) {
+        if (!isGameplayInputAllowed()) return
         val result = sim.staffBuildingMinus(buildingId, setAutoOff)
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun demolishBuilding(buildingId: Int) = safeSimCall("demolish_building") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
         val result = sim.demolishBuilding(buildingId)
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun setBuildingStaffPriority(buildingId: Int, priority: com.example.game.sim.StaffPriority) {
+        if (!isGameplayInputAllowed()) return
         val result = sim.setBuildingStaffPriority(buildingId, priority)
         showToast(result.reason)
         syncSnapshot()
     }
 
     fun openSettingsDialog() {
-        _uiState.update { it.copy(showSettingsDialog = true) }
+        if (_uiState.value.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
+            simAccumulatorSec = 0f
+            sim.pauseGame()
+        }
+        _uiState.update { it.copy(showSettingsDialog = true, snapshot = sim.snapshot()) }
     }
 
     fun closeSettingsDialog() {
-        _uiState.update { it.copy(showSettingsDialog = false) }
+        _uiState.update { it.copy(showSettingsDialog = false, snapshot = sim.snapshot()) }
     }
 
     fun setDeveloperMode(enabled: Boolean) {
@@ -1145,6 +1343,7 @@ class GameViewModel : ViewModel() {
 
     fun onMapTap(worldX: Float, worldY: Float) {
         safeSimCall("map_tap") {
+            if (!isGameplayInputAllowed()) return@safeSimCall
             val state = _uiState.value
             if (!worldX.isFinite() || !worldY.isFinite()) {
                 showToast("INVALID TAP COORDINATES")
@@ -1247,29 +1446,34 @@ class GameViewModel : ViewModel() {
     }
 
     fun onBoxSelect(wx1: Float, wy1: Float, wx2: Float, wy2: Float) = safeSimCall("box_select") {
+        if (!isGameplayInputAllowed()) return@safeSimCall
         val count = sim.selectBox(wx1, wy1, wx2, wy2)
         showToast(if (count > 0) "SELECTED $count UNIT(S)" else "NO UNITS IN BOX")
         _uiState.update { it.copy(mode = InteractionMode.COMMAND, snapshot = sim.snapshot()) }
     }
 
     fun selectAllArmy() {
+        if (!isGameplayInputAllowed()) return
         sim.selectAllArmy()
         showToast("ARMY SELECTED")
         syncSnapshot()
     }
 
     fun selectAllCivilians() {
+        if (!isGameplayInputAllowed()) return
         sim.selectAllCivilians()
         showToast("CIVILIANS SELECTED")
         syncSnapshot()
     }
 
     fun orderClaimNearest() {
+        if (!isGameplayInputAllowed()) return
         if (sim.orderSelectedClaimNearest()) showToast("ORDER: CLAIM NEAREST")
         syncSnapshot()
     }
 
     fun orderAttackNest() {
+        if (!isGameplayInputAllowed()) return
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             val ok = sim.orderSpaceAttackNearest()
             val lockedMsg = sim.lockedConvoyReasonForSelected()
@@ -1286,6 +1490,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun orderHold() {
+        if (!isGameplayInputAllowed()) return
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             val ok = sim.orderSpaceHold()
             val lockedMsg = sim.lockedConvoyReasonForSelected()

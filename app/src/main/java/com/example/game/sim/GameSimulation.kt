@@ -448,6 +448,16 @@ class GameSimulation(
         if (phase == GamePhase.PLAYING) phase = GamePhase.PAUSED
     }
 
+    /** Build 1.0.25 (Item 1): Simulation rejects player orders unless actively PLAYING. */
+    private fun canAcceptPlayerOrder(): Boolean = phase == GamePhase.PLAYING
+
+    private fun orderBlockedReason(): String = when (phase) {
+        GamePhase.PAUSED -> "PAUSED — ORDER IGNORED"
+        GamePhase.MENU -> "MATCH NOT STARTED"
+        GamePhase.VICTORY, GamePhase.DEFEAT -> "MATCH ENDED"
+        GamePhase.PLAYING -> ""
+    }
+
     fun togglePause() {
         phase = when (phase) {
             GamePhase.PLAYING -> GamePhase.PAUSED
@@ -653,6 +663,7 @@ class GameSimulation(
     }
 
     fun placeBuilding(type: BuildingType, rawX: Float, rawY: Float): SimEntity? {
+        if (!canAcceptPlayerOrder()) return null
         val check = checkBuildPlacement(type, rawX, rawY)
         if (!check.valid) return null
         val x = snapBuildCoord(type, rawX, worldWidth)
@@ -692,6 +703,7 @@ class GameSimulation(
      * - Cannot demolish HQ while it is the only HQ.
      */
     fun demolishBuilding(buildingId: Int): DemolishResult {
+        if (!canAcceptPlayerOrder()) return DemolishResult(false, 0, 0, 0, orderBlockedReason())
         val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
             ?: return DemolishResult(false, 0, 0, 0, "BUILDING NOT FOUND")
         val blocked = demolishBlockedReason(bldg)
@@ -763,6 +775,7 @@ class GameSimulation(
     }
 
     fun queueUnit(buildingId: Int, spec: ProducibleUnitSpec): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val bldg = entities.firstOrNull { it.id == buildingId && it.isProducer } ?: return false
         if (spec.isSpace && bldg.buildingType == BuildingType.AIRPAD) {
             logEvent("LOCKED", "${spec.label} requires Orbital Dock [LOCKED/PH] — Airpad builds Air units only!", isAlert = true)
@@ -795,6 +808,7 @@ class GameSimulation(
     }
 
     fun cancelQueueItem(buildingId: Int, queueItemId: Int): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val bldg = entities.firstOrNull { it.id == buildingId && it.isProducer } ?: return false
         val item = bldg.productionQueue.firstOrNull { it.id == queueItemId } ?: return false
         bldg.productionQueue = bldg.productionQueue.filterNot { it.id == queueItemId }
@@ -805,6 +819,7 @@ class GameSimulation(
     }
 
     fun setRallyPoint(buildingId: Int, wx: Float, wy: Float) {
+        if (!canAcceptPlayerOrder()) return
         val bldg = entities.firstOrNull { it.id == buildingId && it.isProducer } ?: return
         bldg.rallyX = ArenaMath.clampAxis(wx, worldWidth, 24f)
         bldg.rallyY = ArenaMath.clampAxis(wy, worldHeight, 24f)
@@ -844,6 +859,7 @@ class GameSimulation(
 
     /** Build 1.0.19: Player can set building auto-staff priority High / Normal / Off. */
     fun setBuildingStaffPriority(buildingId: Int, priority: StaffPriority): StaffActionResult {
+        if (!canAcceptPlayerOrder()) return StaffActionResult(0, orderBlockedReason())
         val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
             ?: return StaffActionResult(0, "BUILDING NOT FOUND")
         if (maxStaffFor(bldg) <= 0) {
@@ -992,6 +1008,7 @@ class GameSimulation(
     }
 
     fun staffSelectedOrIdleWithResult(): StaffActionResult {
+        if (!canAcceptPlayerOrder()) return StaffActionResult(0, orderBlockedReason())
         val staffCounts = computeStaffCounts().toMutableMap()
         val priorityBuildings = entities
             .filter { it.isAnyPlayerBuilding && maxStaffFor(it) > 0 }
@@ -1068,6 +1085,7 @@ class GameSimulation(
 
     /** Bug 10: Building Staff + — assigns nearest idle civilian, or reassigns from another building if none idle. */
     fun staffBuildingPlus(buildingId: Int): StaffActionResult {
+        if (!canAcceptPlayerOrder()) return StaffActionResult(0, orderBlockedReason())
         val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
             ?: return StaffActionResult(0, "BUILDING NOT FOUND")
         val max = maxStaffFor(bldg)
@@ -1123,6 +1141,7 @@ class GameSimulation(
      * Sets AUTO OFF ONLY when setAutoOff == true (long-press Staff - or explicit AUTO OFF toggle).
      */
     fun staffBuildingMinus(buildingId: Int, setAutoOff: Boolean = false): StaffActionResult {
+        if (!canAcceptPlayerOrder()) return StaffActionResult(0, orderBlockedReason())
         val bldg = entities.firstOrNull { it.id == buildingId && it.isAnyPlayerBuilding }
             ?: return StaffActionResult(0, "BUILDING NOT FOUND")
         val max = maxStaffFor(bldg)
@@ -1639,6 +1658,7 @@ class GameSimulation(
             ?.let(::convoyLockReason)
 
     fun issueSpaceOrderAt(wx: Float, wy: Float, extraTapTolerance: Float = 32f): String? {
+        if (!canAcceptPlayerOrder()) return orderBlockedReason()
         val rawSelected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
         if (rawSelected.isEmpty()) return null
         val lockedMsg = rawSelected.firstOrNull { it.isConvoyDelivery }?.let(::convoyLockReason)
@@ -1693,6 +1713,7 @@ class GameSimulation(
     }
 
     fun orderSpaceMove(wx: Float, wy: Float): String {
+        if (!canAcceptPlayerOrder()) return orderBlockedReason()
         val rawSelected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
         if (rawSelected.isEmpty()) return "NO SHIPS SELECTED"
         val lockedMsg = rawSelected.firstOrNull { it.isConvoyDelivery }?.let(::convoyLockReason)
@@ -1715,6 +1736,7 @@ class GameSimulation(
     }
 
     fun orderSpaceAttackNearest(): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         val first = selected.first()
@@ -1746,6 +1768,7 @@ class GameSimulation(
     }
 
     fun orderSpaceHold(): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         selected.forEach { s ->
@@ -1760,6 +1783,7 @@ class GameSimulation(
     }
 
     fun orderSpacePatrol(wx: Float, wy: Float): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         val tx = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
@@ -1781,6 +1805,7 @@ class GameSimulation(
     }
 
     fun orderSpaceEscort(targetActorId: Int? = null): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         if (selected.isEmpty()) return false
         val selectedIds = selected.map { it.id }.toSet()
@@ -1802,6 +1827,7 @@ class GameSimulation(
     }
 
     fun orderSpaceDockAt(locationId: String): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected && !it.isConvoyDelivery }
         val loc = strategicLocations.firstOrNull { it.id == locationId } ?: return false
         if (selected.isEmpty()) return false
@@ -1817,6 +1843,7 @@ class GameSimulation(
     }
 
     fun setSpaceRallyPoint(locationId: String, wx: Float, wy: Float): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val loc = strategicLocations.firstOrNull { it.id == locationId } ?: return false
         loc.rallyX = WrapMath.wrap(wx, SpaceCatalog.SPACE_WIDTH)
         loc.rallyY = WrapMath.wrap(wy, SpaceCatalog.SPACE_HEIGHT)
@@ -1901,6 +1928,7 @@ class GameSimulation(
 
     /** Bug 27 / Build 1.0.24: Order unlocked escort/transport fleet to fly to destination (locked convoys excluded). */
     fun orderFleetToLocation(locationId: String): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
         val eligibleShips = spaceActors.filter {
             it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
@@ -1990,6 +2018,7 @@ class GameSimulation(
     }
 
     fun travelToLocation(locationId: String, requireFleetAtDest: Boolean = false): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val dest = strategicLocations.firstOrNull { it.id == locationId } ?: return false
         if (dest.id == activeLocationId) return true
         if (requireFleetAtDest && !isFleetPresentAt(locationId)) {
@@ -2058,6 +2087,7 @@ class GameSimulation(
 
 
     fun reinforceOrbitalDefense(targetLocationId: String): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         syncPlayerFleetFromActors()
         if (playerSpaceVehicles <= 0) return false
         val loc = strategicLocations.firstOrNull { it.id == targetLocationId } ?: return false
@@ -2076,6 +2106,7 @@ class GameSimulation(
         actualFleetCargoSummaryAt(selectedLocationId ?: activeLocationId)
 
     fun sendTransportConvoyWithResult(targetLocationId: String): FleetActionResult {
+        if (!canAcceptPlayerOrder()) return FleetActionResult(false, orderBlockedReason())
         syncPlayerFleetFromActors()
         if (playerSpaceVehicles <= 0 || fleetSpriteIds.isEmpty()) {
             return FleetActionResult(false, "NO FLEET IN ORBIT — 0 SHIPS ALIVE [PH]")
@@ -2129,6 +2160,7 @@ class GameSimulation(
         sendTransportConvoyWithResult(targetLocationId).ok
 
     fun sendFleetStrikeWithResult(targetLocationId: String): FleetActionResult {
+        if (!canAcceptPlayerOrder()) return FleetActionResult(false, orderBlockedReason())
         syncPlayerFleetFromActors()
         val allAliveShips = spaceActors.filter {
             it.alive && it.faction == Faction.UNSC && it.isPersistentShip &&
@@ -2606,6 +2638,7 @@ class GameSimulation(
     }
 
     fun issueOrderAt(worldX: Float, worldY: Float, extraTapTolerance: Float = 26f): String? {
+        if (!canAcceptPlayerOrder()) return orderBlockedReason()
         val selectedUnits = entities.filter { it.selected && it.isMovablePlayerUnit }
         if (selectedUnits.isEmpty()) return null
 
@@ -2678,6 +2711,7 @@ class GameSimulation(
     }
 
     fun orderSelectedClaimNearest(): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
         if (selected.isEmpty()) return false
         val first = selected.first()
@@ -2698,6 +2732,7 @@ class GameSimulation(
     }
 
     fun orderSelectedAttackNest(): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
         val nest = entities.firstOrNull { it.isFloodNest }
             ?: entities.firstOrNull { it.isFloodBody }
@@ -2715,6 +2750,7 @@ class GameSimulation(
     }
 
     fun orderSelectedHold() {
+        if (!canAcceptPlayerOrder()) return
         entities.filter { it.selected && it.isMovablePlayerUnit }.forEach {
             it.orderType = OrderType.HOLD
             it.targetEntityId = null
@@ -2724,6 +2760,7 @@ class GameSimulation(
     }
 
     fun orderSelectedPatrol(wx: Float, wy: Float): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
         if (selected.isEmpty()) return false
         val cx = ArenaMath.clampAxis(wx, worldWidth, 24f)
@@ -2746,6 +2783,7 @@ class GameSimulation(
     }
 
     fun orderSelectedEscort(targetId: Int? = null): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
         if (selected.isEmpty()) return false
         val selectedIds = selected.map { it.id }.toSet()
@@ -2793,6 +2831,7 @@ class GameSimulation(
      * and no-fleet taps with explicit feedback. Works with ANY or NO unit selected.
      */
     fun orderOrbitalSupportWithResult(wx: Float, wy: Float): OrbitalOrderResult {
+        if (!canAcceptPlayerOrder()) return OrbitalOrderResult.Invalid(orderBlockedReason())
         if (!wx.isFinite() || !wy.isFinite()) {
             return OrbitalOrderResult.Invalid("INVALID TARGET COORDINATES")
         }
@@ -2848,6 +2887,7 @@ class GameSimulation(
     }
 
     fun orderSelectedEmbark(transportId: Int? = null): String {
+        if (!canAcceptPlayerOrder()) return orderBlockedReason()
         val transport = findTransport(transportId)
             ?: return "NO DROPSHIP TRANSPORT ON PLANET"
         val cap = transport.cargoCapacity.takeIf { it > 0 } ?: PlaceholderTuning.PELICAN_CARGO_CAPACITY
@@ -2918,6 +2958,7 @@ class GameSimulation(
     }
 
     fun unloadTransportCargo(transportId: Int): Int {
+        if (!canAcceptPlayerOrder()) return 0
         val transport = findTransport(transportId) ?: return 0
         if (transport.embarkedCargo.isEmpty()) return 0
         val cargoList = transport.embarkedCargo.toList()
@@ -2946,6 +2987,7 @@ class GameSimulation(
     }
 
     fun liftTransportToOrbit(transportId: Int): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val transport = findTransport(transportId) ?: return false
         val activeLoc = strategicLocations.firstOrNull { it.id == activeLocationId } ?: return false
         val cargoSnapshot = transport.embarkedCargo.toList()
@@ -2992,6 +3034,7 @@ class GameSimulation(
     }
 
     fun landSpaceTransportWithResult(spaceActorId: Int? = null): FleetActionResult {
+        if (!canAcceptPlayerOrder()) return FleetActionResult(false, orderBlockedReason())
         syncPlayerFleetFromActors()
         val candidate = if (spaceActorId != null) {
             spaceActors.firstOrNull {
@@ -3048,6 +3091,7 @@ class GameSimulation(
         landSpaceTransportWithResult(spaceActorId).ok
 
     fun toggleAirDock(entityId: Int): Boolean {
+        if (!canAcceptPlayerOrder()) return false
         val air = entities.firstOrNull { it.id == entityId && it.alive && it.faction == Faction.UNSC && it.isAirUnit() }
             ?: return false
         air.isAirDocked = !air.isAirDocked

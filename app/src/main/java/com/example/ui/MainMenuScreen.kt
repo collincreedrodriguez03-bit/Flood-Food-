@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,14 +31,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.sim.PlaceholderTuning
 import com.example.ui.theme.MenuSpaceDeep
 import com.example.ui.theme.MenuTealBright
 
 /**
- * Static Main Menu — Build 1.0.24
+ * Static Main Menu — Build 1.0.25
  * Renders the exact attached Void Hunger 16:9 pixel-art menu target (`bg_void_hunger_menu.png`)
- * with crisp aspect-ratio lock and interactive hitboxes aligned precisely to the 5 buttons:
+ * with crisp aspect-ratio lock, dynamic live version badge (`PlaceholderTuning.BUILD_VERSION`),
+ * and interactive hitboxes aligned precisely to the 5 buttons:
  * CONTINUE / NEW GAME / HOW TO PLAY / UNIT INDEX / SETTINGS.
  * Zero animation, zero moving ships, zero battle scene.
  */
@@ -155,6 +161,26 @@ fun MainMenuScreen(
                 testTag = "menu_settings_button",
                 onClick = onSettingsClick,
             )
+
+            // Dynamic version label aligned inside the cleaned bottom-left corner bracket (never baked into PNG)
+            Box(
+                modifier = Modifier
+                    .offset(x = frameW * 0.022f, y = frameH * 0.935f)
+                    .background(MenuSpaceDeep)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .testTag("menu_version_label"),
+            ) {
+                Text(
+                    text = PlaceholderTuning.BUILD_VERSION,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        letterSpacing = 0.5.sp,
+                    ),
+                    color = MenuTealBright,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

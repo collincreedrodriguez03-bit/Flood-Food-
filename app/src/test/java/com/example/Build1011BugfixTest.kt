@@ -25,26 +25,30 @@ class Build1011BugfixTest {
 
     @Test
     fun bug21_everyVersionLabelSyncedTo1011() {
-        assertEquals("Build 1.0.24", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.25", PlaceholderTuning.BUILD_VERSION)
 
         val gradle = (File("build.gradle.kts").takeIf { it.exists() } ?: File("app/build.gradle.kts")).readText()
-        assertTrue("versionName must be 1.0.24", gradle.contains("""versionName = "1.0.24""""))
-        assertTrue("versionCode must be 1024", gradle.contains("versionCode = 1024"))
+        assertTrue("versionName must be 1.0.25", gradle.contains("""versionName = "1.0.25""""))
+        assertTrue("versionCode must be 1025", gradle.contains("versionCode = 1025"))
 
         val strings = (File("src/main/res/values/strings.xml").takeIf { it.exists() } ?: File("app/src/main/res/values/strings.xml")).readText()
-        assertTrue("strings.xml badge must be BUILD 1.0.24", strings.contains("BUILD 1.0.24"))
-        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.24", strings.contains("DEPLOY BUILD 1.0.24"))
+        assertTrue("strings.xml badge must be BUILD 1.0.25", strings.contains("BUILD 1.0.25"))
+        assertTrue("strings.xml deploy must be DEPLOY BUILD 1.0.25", strings.contains("DEPLOY BUILD 1.0.25"))
+        assertTrue("strings.xml menu version must be Build 1.0.25", strings.contains("Build 1.0.25"))
 
         val menu = (File("src/main/java/com/example/ui/MainMenuScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/MainMenuScreen.kt")).readText()
-        assertTrue("MainMenuScreen footer must show Build 1.0.24", menu.contains("Build 1.0.24"))
+        assertTrue("MainMenuScreen must render live PlaceholderTuning.BUILD_VERSION", menu.contains("text = PlaceholderTuning.BUILD_VERSION"))
+
+        val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
+        assertTrue("GameHudScreen must render live PlaceholderTuning.BUILD_VERSION", hud.contains("text = PlaceholderTuning.BUILD_VERSION"))
 
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
         val readme = File(rootDir, "README.md").readText()
-        assertTrue("README.md must list Build 1.0.24", readme.contains("Build 1.0.24"))
-        assertTrue("README.md must list versionCode = 1024", readme.contains("versionCode = 1024"))
+        assertTrue("README.md must list Build 1.0.25", readme.contains("Build 1.0.25"))
+        assertTrue("README.md must list versionCode = 1025", readme.contains("versionCode = 1025"))
 
         val metadata = File(rootDir, "metadata.json").readText()
-        assertTrue("metadata.json description must show Build 1.0.24", metadata.contains("Build 1.0.24"))
+        assertTrue("metadata.json description must show Build 1.0.25", metadata.contains("Build 1.0.25"))
         assertTrue("metadata.json must keep MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API", metadata.contains("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"))
     }
 

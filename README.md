@@ -1,6 +1,6 @@
 # Void Hunger
 
-**Current Version:** `Build 1.0.24` (`versionName = "1.0.24"`, `versionCode = 1024`)
+**Current Version:** `Build 1.0.25` (`versionName = "1.0.25"`, `versionCode = 1025`)
 
 Void Hunger is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -74,7 +74,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > void_hunger_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.24`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `void_hunger_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.25`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `void_hunger_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -83,6 +83,6 @@ Include: Build version (`Build 1.0.24`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.24 — Match state truth: back-to-pause, background pause+autosave, convoy lock, remove fake civilian convoy, legacy save name mapping
+   Build 1.0.25 — Safety truth: live version label, pause blocks play & overlays consume touches, retry confirm, separate autosave, atomic off-main-thread saves, background lifecycle pause
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

@@ -62,6 +62,9 @@ class MainActivity : ComponentActivity() {
                         onBackClick = vm::navigateBack,
                         onConfirmReturnToMenu = vm::confirmReturnToMenu,
                         onCancelReturnToMenu = vm::cancelReturnToMenu,
+                        onRequestRetry = vm::requestRetryMatch,
+                        onConfirmRetry = vm::confirmRetryMatch,
+                        onCancelRetry = vm::cancelRetryMatch,
                         onOpenSettings = vm::openSettingsDialog,
                         onTogglePause = vm::togglePause,
                         onSaveGame = vm::saveGame,
@@ -156,8 +159,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        ViewModelProvider(this)[GameViewModel::class.java].onAppResumed()
+    }
+
+    override fun onPause() {
+        ViewModelProvider(this)[GameViewModel::class.java].onAppBackgrounded(triggerAutosave = true)
+        super.onPause()
+    }
+
     override fun onStop() {
-        ViewModelProvider(this)[GameViewModel::class.java].onAppBackgrounded()
+        ViewModelProvider(this)[GameViewModel::class.java].onAppBackgrounded(triggerAutosave = true)
         super.onStop()
     }
 
@@ -165,6 +178,9 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             configureFullscreenLandscapeWindow()
+            ViewModelProvider(this)[GameViewModel::class.java].onAppResumed()
+        } else {
+            ViewModelProvider(this)[GameViewModel::class.java].onAppBackgrounded(triggerAutosave = true)
         }
     }
 
