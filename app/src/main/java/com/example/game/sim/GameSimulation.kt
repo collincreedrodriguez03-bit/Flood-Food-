@@ -1578,6 +1578,7 @@ class GameSimulation(
     }
 
     fun selectSpaceActorAt(wx: Float, wy: Float, extraTapTolerance: Float = 30f): SpaceActor? {
+        if (!canAcceptPlayerOrder()) return null
         val hit = spaceActors
             .filter { it.alive && it.faction == Faction.UNSC }
             .minByOrNull { WrapMath.distance(wx, wy, it.x, it.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) }
@@ -1592,6 +1593,7 @@ class GameSimulation(
      * Wide boxes (> half Space width/height) NEVER flip to wrap the opposite direction.
      */
     fun selectSpaceBox(wx1: Float, wy1: Float, wx2: Float, wy2: Float): Int {
+        if (!canAcceptPlayerOrder()) return 0
         val w = SpaceCatalog.SPACE_WIDTH
         val h = SpaceCatalog.SPACE_HEIGHT
         val minX = min(wx1, wx2) - 22f
@@ -1612,6 +1614,7 @@ class GameSimulation(
     }
 
     fun selectAllSpaceFleet(): Int {
+        if (!canAcceptPlayerOrder()) return 0
         var count = 0
         spaceActors.forEach { a ->
             val sel = a.alive && a.faction == Faction.UNSC
@@ -1622,10 +1625,12 @@ class GameSimulation(
     }
 
     fun clearSpaceSelection() {
+        if (!canAcceptPlayerOrder()) return
         spaceActors.forEach { it.selected = false }
     }
 
     fun assignSpaceControlGroup(group: Int): Int {
+        if (!canAcceptPlayerOrder()) return 0
         if (group !in 1..2) return 0
         val selected = spaceActors.filter { it.alive && it.faction == Faction.UNSC && it.selected }
         if (selected.isEmpty()) return 0
@@ -1635,6 +1640,7 @@ class GameSimulation(
     }
 
     fun selectSpaceGroup(group: Int): Int {
+        if (!canAcceptPlayerOrder()) return 0
         var count = 0
         spaceActors.forEach { a ->
             val match = a.alive && a.faction == Faction.UNSC && a.controlGroup == group
@@ -1914,6 +1920,7 @@ class GameSimulation(
     }
 
     fun selectStrategicLocation(locationId: String?) {
+        if (!canAcceptPlayerOrder()) return
         selectedLocationId = locationId
     }
 
@@ -2594,6 +2601,7 @@ class GameSimulation(
     // ---------- Selection & Orders (Generous Touch Targets) ----------
 
     fun selectAt(worldX: Float, worldY: Float, extraTapTolerance: Float = 24f): SimEntity? {
+        if (!canAcceptPlayerOrder()) return null
         val wx = ArenaMath.clampAxis(worldX, worldWidth, 0f)
         val wy = ArenaMath.clampAxis(worldY, worldHeight, 0f)
         val hit = entities
@@ -2606,6 +2614,7 @@ class GameSimulation(
     }
 
     fun selectBox(wx1: Float, wy1: Float, wx2: Float, wy2: Float): Int {
+        if (!canAcceptPlayerOrder()) return 0
         val minX = ArenaMath.clampAxis(min(wx1, wx2), worldWidth, 0f) - 16f
         val maxX = ArenaMath.clampAxis(maxOf(wx1, wx2), worldWidth, 0f) + 16f
         val minY = ArenaMath.clampAxis(min(wy1, wy2), worldHeight, 0f) - 16f
@@ -2622,18 +2631,21 @@ class GameSimulation(
     }
 
     fun selectAllArmy() {
+        if (!canAcceptPlayerOrder()) return
         entities.forEach { e ->
             e.selected = e.isCombatPlayerUnit || (e.alive && e.faction == Faction.UNSC && e.kind == EntityKind.PASSIVE_VEHICLE)
         }
     }
 
     fun selectAllCivilians() {
+        if (!canAcceptPlayerOrder()) return
         entities.forEach { e ->
             e.selected = e.alive && e.faction == Faction.UNSC && e.kind == EntityKind.CIVILIAN
         }
     }
 
     fun clearSelection() {
+        if (!canAcceptPlayerOrder()) return
         entities.forEach { it.selected = false }
     }
 
@@ -2808,6 +2820,7 @@ class GameSimulation(
     }
 
     fun assignControlGroup(group: Int): Int {
+        if (!canAcceptPlayerOrder()) return 0
         if (group !in 1..2) return 0
         val selected = entities.filter { it.selected && it.isMovablePlayerUnit }
         if (selected.isEmpty()) return 0
@@ -2817,6 +2830,7 @@ class GameSimulation(
     }
 
     fun selectControlGroup(group: Int): Int {
+        if (!canAcceptPlayerOrder()) return 0
         var count = 0
         entities.forEach { e ->
             val match = e.isMovablePlayerUnit && e.controlGroup == group

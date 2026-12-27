@@ -43,7 +43,7 @@ class Build1025SafetyTruthTest {
 
     @Test
     fun item0_versionLabelsAllSyncedTo1025AndOverlaysConsumeTouches() {
-        assertEquals("Build 1.0.25", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.26", PlaceholderTuning.BUILD_VERSION)
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
         val gradle = (File("build.gradle.kts").takeIf { it.exists() } ?: File("app/build.gradle.kts")).readText()
         val strings = (File("src/main/res/values/strings.xml").takeIf { it.exists() } ?: File("app/src/main/res/values/strings.xml")).readText()
@@ -53,23 +53,24 @@ class Build1025SafetyTruthTest {
         val hud = (File("src/main/java/com/example/ui/GameHudScreen.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/GameHudScreen.kt")).readText()
         val settings = (File("src/main/java/com/example/ui/SettingsDialog.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/SettingsDialog.kt")).readText()
 
-        assertTrue(gradle.contains("""versionName = "1.0.25""""))
-        assertTrue(gradle.contains("versionCode = 1025"))
-        assertTrue(strings.contains("BUILD 1.0.25"))
-        assertTrue(strings.contains("Build 1.0.25"))
-        assertTrue(readme.contains("Build 1.0.25") && readme.contains("versionCode = 1025"))
-        assertTrue(metadata.contains("Build 1.0.25"))
+        assertTrue(gradle.contains("""versionName = "1.0.26""""))
+        assertTrue(gradle.contains("versionCode = 1026"))
+        assertTrue(strings.contains("BUILD 1.0.26"))
+        assertTrue(strings.contains("Build 1.0.26"))
+        assertTrue(readme.contains("Build 1.0.26") && readme.contains("versionCode = 1026"))
+        assertTrue(metadata.contains("Build 1.0.26"))
 
-        // Zero stale 1.0.23/1.0.24 active labels
+        // Zero stale 1.0.23/1.0.24/1.0.25 active labels
         listOf(gradle, strings, metadata).forEach { content ->
             assertFalse("Stale 1.0.23 found", content.contains("1.0.23") || content.contains("1023"))
             assertFalse("Stale 1.0.24 found", content.contains("1.0.24") || content.contains("1024"))
+            assertFalse("Stale 1.0.25 found", content.contains("1.0.25") || content.contains("1025"))
         }
 
-        // Dynamic live version rendering on menu & HUD
-        assertTrue(menu.contains("text = PlaceholderTuning.BUILD_VERSION"))
-        assertTrue(hud.contains("text = PlaceholderTuning.BUILD_VERSION"))
-        assertTrue(settings.contains("PlaceholderTuning.BUILD_VERSION"))
+        // Dynamic live version rendering on menu, HUD, Pause, & Settings
+        assertTrue(menu.contains("text = BuildInfo.displayVersion"))
+        assertTrue(hud.contains("text = BuildInfo.displayVersion"))
+        assertTrue(settings.contains("BuildInfo.uppercaseVersion"))
 
         // All blocking overlays consume background touches
         assertTrue(settings.contains("consumeBackgroundTouches()"))

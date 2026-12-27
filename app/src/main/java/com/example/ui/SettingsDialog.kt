@@ -32,7 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.game.sim.PlaceholderTuning
+import com.example.game.sim.BuildInfo
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.MetalBorder
 import com.example.ui.theme.PanelDark
@@ -40,13 +40,13 @@ import com.example.ui.theme.UnscOliveBright
 import com.example.ui.theme.VoidSlate
 
 /**
- * Build 1.0.25 (Item 1): Consumes all raw pointer events (taps, drags, pinches, multi-touch)
+ * Build 1.0.25/1.0.26: Consumes all raw pointer events (taps, drags, pinches, multi-touch)
  * on an overlay backdrop sibling so zero touches leak through to BattlefieldCanvas or SpaceOverlayHud.
  */
 internal fun Modifier.consumeBackgroundTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
+            val event = awaitPointerEvent(PointerEventPass.Initial)
             event.changes.forEach { it.consume() }
         }
     }
@@ -91,7 +91,7 @@ fun SettingsDialog(
                 ) {
                     Column {
                         Text(
-                            text = "SETTINGS · ${PlaceholderTuning.BUILD_VERSION.uppercase()}",
+                            text = "SETTINGS · ${BuildInfo.uppercaseVersion}",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = UnscOliveBright,
                         )

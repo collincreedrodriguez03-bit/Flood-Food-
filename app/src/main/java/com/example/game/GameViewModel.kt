@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.sim.ArenaMath
+import com.example.game.sim.BuildInfo
 import com.example.game.sim.BuildGhostState
 import com.example.game.sim.BuildingType
 import com.example.game.sim.GamePhase
@@ -118,119 +119,166 @@ class GameViewModel : ViewModel() {
     private var autosavedThisPauseCycle = false
     private val saveMutex = Mutex()
     private var pendingSaveJob: Job? = null
+    private var simLoopJob: Job? = null
+    private var lastFrameNs: Long? = null
+    private var retryCommitInProgress = false
+    internal var clockNanos: () -> Long = System::nanoTime
     internal var saveDispatcher: CoroutineDispatcher = Dispatchers.IO
 
-    init {
-        viewModelScope.launch {
-            var lastNs = System.nanoTime()
+    internal fun isSimLoopActiveForTest(): Boolean = simLoopJob?.isActive == true
+
+    private fun startSimLoop() {
+        val state = _uiState.value
+        val shouldRun = isAppInForeground &&
+            state.screen == AppScreen.GAME &&
+            sim.phase == GamePhase.PLAYING &&
+            !state.showSettingsDialog &&
+            !state.showExitConfirmDialog &&
+            !state.showRetryConfirmDialog &&
+            !isTransitioning
+        if (!shouldRun) {
+            stopSimLoop()
+            return
+        }
+        if (simLoopJob?.isActive == true) return
+        simAccumulatorSec = 0f
+        lastFrameNs = null
+        resetFrameClock = true
+        simLoopJob = viewModelScope.launch {
             while (true) {
                 delay(16L)
-                val nowNs = System.nanoTime()
-                if (resetFrameClock) {
-                    lastNs = nowNs
-                    resetFrameClock = false
-                    simAccumulatorSec = 0f
-                    continue
-                }
-                val rawDt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                lastNs = nowNs
+                stepFrame(clockNanos())
+            }
+        }
+    }
 
-                fpsFrameCount++
-                fpsAccumSec += rawDt
-                if (fpsAccumSec >= 0.5f) {
-                    val fps = (fpsFrameCount / fpsAccumSec).toInt().coerceIn(0, 240)
-                    fpsFrameCount = 0
-                    fpsAccumSec = 0f
-                    if (_uiState.value.developerModeEnabled) {
-                        _uiState.update { it.copy(currentFps = fps) }
-                    }
-                }
+    private fun stopSimLoop() {
+        simLoopJob?.cancel()
+        simLoopJob = null
+        simAccumulatorSec = 0f
+        lastFrameNs = null
+        resetFrameClock = true
+    }
 
-                if (toastTtl > 0f) {
-                    toastTtl -= rawDt
-                    if (toastTtl <= 0f) {
-                        _uiState.update { it.copy(orderToast = null) }
-                    }
-                }
+    override fun onCleared() {
+        stopSimLoop()
+        super.onCleared()
+    }
 
-                val state = _uiState.value
-                // Bug 44: Auto-timeout Orbital Salvo targeting so player is never stuck
-                if (state.mode == InteractionMode.ORBITAL_SUPPORT && state.orbitalTargetingRemainingSec > 0f) {
-                    val remaining = state.orbitalTargetingRemainingSec - rawDt
-                    if (remaining <= 0f) {
-                        _uiState.update {
-                            it.copy(
-                                mode = InteractionMode.COMMAND,
-                                orbitalTargetingRemainingSec = 0f,
-                                orbitalPreviewWorld = null,
-                            )
-                        }
-                        showToast("ORBITAL TARGETING TIMED OUT [PH]")
-                    } else {
-                        _uiState.update { it.copy(orbitalTargetingRemainingSec = remaining) }
-                    }
-                }
+    /**
+     * Build 1.0.26: Shared deterministic frame stepper used by both the live coroutine loop
+     * and automated lifecycle tests. Strictly freezes simulation, timers, and catch-up ticks
+     * whenever backgrounded, paused in foreground, or covered by a blocking dialog.
+     */
+    internal fun stepFrame(nowNs: Long) {
+        val state = _uiState.value
+        val canAdvance = isAppInForeground &&
+            state.screen == AppScreen.GAME &&
+            sim.phase == GamePhase.PLAYING &&
+            !state.showSettingsDialog &&
+            !state.showExitConfirmDialog &&
+            !state.showRetryConfirmDialog &&
+            !isTransitioning
+        if (!canAdvance) {
+            lastFrameNs = nowNs
+            simAccumulatorSec = 0f
+            resetFrameClock = true
+            return
+        }
 
-                if (isAppInForeground &&
-                    state.screen == AppScreen.GAME &&
-                    sim.phase == GamePhase.PLAYING &&
-                    !state.showSettingsDialog &&
-                    !state.showExitConfirmDialog &&
-                    !state.showRetryConfirmDialog &&
-                    !isTransitioning
-                ) {
-                    try {
-                        // Build 1.0.16 fixed-timestep simulation accumulator independent of frame rate
-                        simAccumulatorSec += rawDt * state.speedMultiplier
-                        var steps = 0
-                        while (simAccumulatorSec >= PlaceholderTuning.FIXED_TIMESTEP_SEC &&
-                            steps < PlaceholderTuning.MAX_SUBSTEPS_PER_FRAME
-                        ) {
-                            sim.tick(PlaceholderTuning.FIXED_TIMESTEP_SEC)
-                            simAccumulatorSec -= PlaceholderTuning.FIXED_TIMESTEP_SEC
-                            steps++
-                        }
-                        if (steps > 0) {
-                            val refreshedGhost = state.buildGhost?.let { g ->
-                                val check = sim.checkBuildPlacement(g.buildingType, g.worldX, g.worldY)
-                                g.copy(valid = check.valid, reason = check.reason)
-                            }
-                            _uiState.update { it.copy(snapshot = sim.snapshot(), buildGhost = refreshedGhost) }
-                        }
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (t: Throwable) {
-                        simAccumulatorSec = 0f
-                        recordCrashGuard("sim_tick", t)
-                        try {
-                            if (sim.phase == GamePhase.PLAYING) sim.togglePause()
-                        } catch (pauseErr: Throwable) {
-                            Log.e("FloodFoodCrashGuard", "Pause fallback failed after sim_tick error", pauseErr)
-                        }
-                        _uiState.update {
-                            it.copy(
-                                mode = InteractionMode.COMMAND,
-                                spaceMode = InteractionMode.COMMAND,
-                                buildGhost = null,
-                                orbitalTargetingRemainingSec = 0f,
-                                orbitalPreviewWorld = null,
-                                crashRecoveryNotice = "Recovered from error (${t.javaClass.simpleName}). Paused safely.",
-                                snapshot = runCatching { sim.snapshot() }
-                                    .onFailure { snapErr -> Log.e("FloodFoodCrashGuard", "Snapshot fallback failed", snapErr) }
-                                    .getOrDefault(it.snapshot),
-                            )
-                        }
-                    }
-                } else {
-                    simAccumulatorSec = 0f
+        val prev = lastFrameNs
+        if (prev == null || resetFrameClock || nowNs <= prev) {
+            lastFrameNs = nowNs
+            resetFrameClock = false
+            simAccumulatorSec = 0f
+            return
+        }
+
+        val rawDt = ((nowNs - prev) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNs = nowNs
+
+        fpsFrameCount++
+        fpsAccumSec += rawDt
+        if (fpsAccumSec >= 0.5f) {
+            val fps = (fpsFrameCount / fpsAccumSec).toInt().coerceIn(0, 240)
+            fpsFrameCount = 0
+            fpsAccumSec = 0f
+            if (_uiState.value.developerModeEnabled) {
+                _uiState.update { it.copy(currentFps = fps) }
+            }
+        }
+
+        if (toastTtl > 0f) {
+            toastTtl -= rawDt
+            if (toastTtl <= 0f) {
+                _uiState.update { it.copy(orderToast = null) }
+            }
+        }
+
+        // Bug 44: Auto-timeout Orbital Salvo targeting ONLY while actively playing in foreground
+        if (state.mode == InteractionMode.ORBITAL_SUPPORT && state.orbitalTargetingRemainingSec > 0f) {
+            val remaining = state.orbitalTargetingRemainingSec - rawDt
+            if (remaining <= 0f) {
+                _uiState.update {
+                    it.copy(
+                        mode = InteractionMode.COMMAND,
+                        orbitalTargetingRemainingSec = 0f,
+                        orbitalPreviewWorld = null,
+                    )
                 }
+                showToast("ORBITAL TARGETING TIMED OUT [PH]")
+            } else {
+                _uiState.update { it.copy(orbitalTargetingRemainingSec = remaining) }
+            }
+        }
+
+        try {
+            // Build 1.0.16 fixed-timestep simulation accumulator independent of frame rate
+            simAccumulatorSec += rawDt * state.speedMultiplier
+            var steps = 0
+            while (simAccumulatorSec >= PlaceholderTuning.FIXED_TIMESTEP_SEC &&
+                steps < PlaceholderTuning.MAX_SUBSTEPS_PER_FRAME
+            ) {
+                sim.tick(PlaceholderTuning.FIXED_TIMESTEP_SEC)
+                simAccumulatorSec -= PlaceholderTuning.FIXED_TIMESTEP_SEC
+                steps++
+            }
+            if (steps > 0) {
+                val refreshedGhost = state.buildGhost?.let { g ->
+                    val check = sim.checkBuildPlacement(g.buildingType, g.worldX, g.worldY)
+                    g.copy(valid = check.valid, reason = check.reason)
+                }
+                _uiState.update { it.copy(snapshot = sim.snapshot(), buildGhost = refreshedGhost) }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            stopSimLoop()
+            recordCrashGuard("sim_tick", t)
+            try {
+                if (sim.phase == GamePhase.PLAYING) sim.pauseGame()
+            } catch (pauseErr: Throwable) {
+                Log.e("FloodFoodCrashGuard", "Pause fallback failed after sim_tick error", pauseErr)
+            }
+            _uiState.update {
+                it.copy(
+                    mode = InteractionMode.COMMAND,
+                    spaceMode = InteractionMode.COMMAND,
+                    buildGhost = null,
+                    orbitalTargetingRemainingSec = 0f,
+                    orbitalPreviewWorld = null,
+                    crashRecoveryNotice = "Recovered from error (${t.javaClass.simpleName}). Paused safely.",
+                    snapshot = runCatching { sim.snapshot() }
+                        .onFailure { snapErr -> Log.e("FloodFoodCrashGuard", "Snapshot fallback failed", snapErr) }
+                        .getOrDefault(it.snapshot),
+                )
             }
         }
     }
 
     private fun recordCrashGuard(source: String, t: Throwable) {
         runCatching {
-            Log.e("FloodFoodCrashGuard", "Build ${PlaceholderTuning.BUILD_VERSION} error in $source", t)
+            Log.e("FloodFoodCrashGuard", "${BuildInfo.displayVersion} error in $source", t)
         }
         showToast("SAFE RECOVERY: $source (${t.javaClass.simpleName})")
     }
@@ -319,8 +367,7 @@ class GameViewModel : ViewModel() {
      */
     fun onAppBackgrounded(triggerAutosave: Boolean = true) {
         isAppInForeground = false
-        simAccumulatorSec = 0f
-        resetFrameClock = true
+        stopSimLoop()
         if (_uiState.value.screen != AppScreen.GAME) return
         val wasPlaying = sim.phase == GamePhase.PLAYING
         if (wasPlaying) {
@@ -334,13 +381,19 @@ class GameViewModel : ViewModel() {
     }
 
     /**
-     * Build 1.0.25: Restores foreground flag and resets frame clock WITHOUT auto-resuming.
+     * Build 1.0.25/1.0.26: Restores foreground flag and resets frame clock WITHOUT auto-resuming.
      * Returning to the app always shows the paused match until the player taps Resume.
      */
     fun onAppResumed() {
         isAppInForeground = true
         simAccumulatorSec = 0f
+        lastFrameNs = null
         resetFrameClock = true
+        if (_uiState.value.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
+            startSimLoop()
+        } else {
+            stopSimLoop()
+        }
         syncSnapshot()
     }
 
@@ -397,6 +450,11 @@ class GameViewModel : ViewModel() {
                 )
             }
             showToast("$label (SEED ${sim.worldSeed})")
+            if (sim.phase == GamePhase.PLAYING && isAppInForeground) {
+                startSimLoop()
+            } else {
+                stopSimLoop()
+            }
         } catch (t: Throwable) {
             recordCrashGuard("load_game", t)
             _uiState.update {
@@ -406,8 +464,8 @@ class GameViewModel : ViewModel() {
     }
 
     fun startSlice1() {
-        simAccumulatorSec = 0f
-        resetFrameClock = true
+        stopSimLoop()
+        isAppInForeground = true
         autosavedThisPauseCycle = false
         sim.reset(startPlaying = true, newSeed = Random.nextInt(100_000, 999_999))
         _uiState.update {
@@ -426,6 +484,7 @@ class GameViewModel : ViewModel() {
                 showMinimap = true,
                 showSpaceDestPanel = false,
                 showSpaceInfoCard = false,
+                showSettingsDialog = false,
                 showEventLog = false,
                 showExitConfirmDialog = false,
                 showRetryConfirmDialog = false,
@@ -438,6 +497,7 @@ class GameViewModel : ViewModel() {
                 crashRecoveryNotice = null,
             )
         }
+        startSimLoop()
     }
 
     private fun isGameplayInputAllowed(): Boolean {
@@ -456,7 +516,8 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleSpaceView() {
-        // LOCKED RULE: viewing space / 4-world strategic layer is ALWAYS available!
+        if (!isGameplayInputAllowed()) return
+        // LOCKED RULE: viewing space / 4-world strategic layer is ALWAYS available during active play!
         _uiState.update {
             val next = if (it.viewLayer == ViewLayer.PLANET) ViewLayer.SPACE else ViewLayer.PLANET
             it.copy(
@@ -487,6 +548,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleSpaceDestPanel() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(showSpaceDestPanel = !it.showSpaceDestPanel) }
     }
 
@@ -495,6 +557,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun selectSpaceLocation(locationId: String) {
+        if (!isGameplayInputAllowed()) return
         sim.selectStrategicLocation(locationId)
         _uiState.update { it.copy(showSpaceDestPanel = true, snapshot = sim.snapshot()) }
     }
@@ -577,17 +640,20 @@ class GameViewModel : ViewModel() {
     }
 
     fun selectAllSpaceFleet() {
+        if (!isGameplayInputAllowed()) return
         val n = sim.selectAllSpaceFleet()
         showToast(if (n > 0) "FLEET SELECTED ($n)" else "NO SHIPS IN ORBIT")
         syncSnapshot()
     }
 
     fun startSetSpaceRally() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(spaceMode = InteractionMode.SET_RALLY, showSpaceDestPanel = false) }
         showToast("TAP SPACE TO SET ORBIT RALLY")
     }
 
     fun clearCurrentSelection() {
+        if (!isGameplayInputAllowed()) return
         if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             sim.clearSpaceSelection()
         } else {
@@ -597,6 +663,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun selectGroup(group: Int) {
+        if (!isGameplayInputAllowed()) return
         val count = if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             sim.selectSpaceGroup(group)
         } else {
@@ -607,6 +674,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun assignGroup(group: Int) {
+        if (!isGameplayInputAllowed()) return
         val count = if (_uiState.value.viewLayer == ViewLayer.SPACE) {
             sim.assignSpaceControlGroup(group)
         } else {
@@ -617,6 +685,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun togglePatrolMode() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             if (it.viewLayer == ViewLayer.SPACE) {
                 val next = if (it.spaceMode == InteractionMode.PATROL) InteractionMode.COMMAND else InteractionMode.PATROL
@@ -667,6 +736,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun cancelOrbitalSupportMode(reason: String = "ORBITAL TARGETING CANCELED") {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             it.copy(
                 mode = if (it.mode == InteractionMode.ORBITAL_SUPPORT) InteractionMode.COMMAND else it.mode,
@@ -816,6 +886,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun rollCargoPreview() {
+        if (!isGameplayInputAllowed()) return
         val summary = sim.actualFleetCargoSummaryAt(sim.selectedLocationId ?: sim.activeLocationId)
         showToast("CARGO: $summary")
         syncSnapshot()
@@ -842,6 +913,7 @@ class GameViewModel : ViewModel() {
 
         val cargo = if (fleetHere || hasFleet) sim.actualFleetCargoSummaryAt(locationId) else null
         isTransitioning = true
+        stopSimLoop()
         viewModelScope.launch {
             try {
                 val title = if (isCurrent) "LANDING: ${loc.name.uppercase()}" else "TRANSIT TO ${loc.name.uppercase()}"
@@ -886,6 +958,7 @@ class GameViewModel : ViewModel() {
             } finally {
                 _uiState.update { it.copy(transitionAlpha = 0f, transitionTitle = null, transitionSubtitle = null) }
                 isTransitioning = false
+                if (isAppInForeground && sim.phase == GamePhase.PLAYING) startSimLoop()
             }
         }
     }
@@ -929,7 +1002,7 @@ class GameViewModel : ViewModel() {
                 it.mode == InteractionMode.SET_RALLY -> it.copy(mode = InteractionMode.COMMAND, rallyBuildingId = null)
                 it.showBuildMenu -> it.copy(showBuildMenu = false)
                 it.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING -> {
-                    simAccumulatorSec = 0f
+                    stopSimLoop()
                     sim.pauseGame()
                     it.copy(
                         snapshot = sim.snapshot(),
@@ -940,6 +1013,7 @@ class GameViewModel : ViewModel() {
                 }
                 it.screen == AppScreen.GAME && sim.phase == GamePhase.PAUSED -> it
                 it.screen == AppScreen.GAME -> {
+                    stopSimLoop()
                     sim.reset(startPlaying = false)
                     it.copy(
                         screen = AppScreen.MENU,
@@ -962,7 +1036,7 @@ class GameViewModel : ViewModel() {
         if (_uiState.value.screen == AppScreen.GAME &&
             (sim.phase == GamePhase.PLAYING || sim.phase == GamePhase.PAUSED)
         ) {
-            simAccumulatorSec = 0f
+            stopSimLoop()
             sim.pauseGame()
             _uiState.update {
                 it.copy(
@@ -981,15 +1055,16 @@ class GameViewModel : ViewModel() {
     }
 
     fun confirmReturnToMenu() {
+        if (!_uiState.value.showExitConfirmDialog) return
         returnToMenu()
     }
 
-    /** Build 1.0.25 (Item 2): Pause Retry opens the same unsaved-progress confirmation as Menu. */
+    /** Build 1.0.25/1.0.26: Pause Retry opens explicit unsaved-progress confirmation without changing match state. */
     fun requestRetryMatch() {
         if (_uiState.value.screen == AppScreen.GAME &&
             (sim.phase == GamePhase.PLAYING || sim.phase == GamePhase.PAUSED)
         ) {
-            simAccumulatorSec = 0f
+            stopSimLoop()
             sim.pauseGame()
             _uiState.update {
                 it.copy(
@@ -1007,13 +1082,20 @@ class GameViewModel : ViewModel() {
         _uiState.update { it.copy(showRetryConfirmDialog = false, snapshot = sim.snapshot()) }
     }
 
+    /** Build 1.0.26: Double-tap guarded — only an active confirmation dialog authorizes one reset. */
     fun confirmRetryMatch() {
-        startSlice1()
+        if (!_uiState.value.showRetryConfirmDialog || retryCommitInProgress) return
+        retryCommitInProgress = true
+        try {
+            _uiState.update { it.copy(showRetryConfirmDialog = false) }
+            startSlice1()
+        } finally {
+            retryCommitInProgress = false
+        }
     }
 
     fun returnToMenu() {
-        simAccumulatorSec = 0f
-        resetFrameClock = true
+        stopSimLoop()
         autosavedThisPauseCycle = false
         sim.reset(startPlaying = false)
         _uiState.update {
@@ -1038,15 +1120,20 @@ class GameViewModel : ViewModel() {
         val before = sim.phase
         sim.togglePause()
         simAccumulatorSec = 0f
+        lastFrameNs = null
         resetFrameClock = true
         if (before == GamePhase.PAUSED && sim.phase == GamePhase.PLAYING) {
             isAppInForeground = true
             autosavedThisPauseCycle = false
+            startSimLoop()
+        } else {
+            stopSimLoop()
         }
         syncSnapshot()
     }
 
     fun cycleSpeed() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             val next = if (it.speedMultiplier < 1.5f) 2f else 1f
             it.copy(speedMultiplier = next)
@@ -1054,6 +1141,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleBoxSelectMode() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             if (it.viewLayer == ViewLayer.SPACE) {
                 val nextMode = if (it.spaceMode == InteractionMode.BOX_SELECT) InteractionMode.COMMAND else InteractionMode.BOX_SELECT
@@ -1066,7 +1154,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun toggleBuildMenu() {
-        if (!isGameplayInputAllowed() && !_uiState.value.showBuildMenu) return
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             val open = !it.showBuildMenu
             it.copy(
@@ -1142,6 +1230,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun cancelBuildGhost() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(mode = InteractionMode.COMMAND, buildGhost = null) }
     }
 
@@ -1217,7 +1306,7 @@ class GameViewModel : ViewModel() {
 
     fun openSettingsDialog() {
         if (_uiState.value.screen == AppScreen.GAME && sim.phase == GamePhase.PLAYING) {
-            simAccumulatorSec = 0f
+            stopSimLoop()
             sim.pauseGame()
         }
         _uiState.update { it.copy(showSettingsDialog = true, snapshot = sim.snapshot()) }
@@ -1272,6 +1361,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun panCamera(deltaWorldX: Float, deltaWorldY: Float) {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             it.copy(
                 camera = clampPlanetCamera(
@@ -1285,6 +1375,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun panSpaceCamera(deltaWorldX: Float, deltaWorldY: Float) {
+        if (!isGameplayInputAllowed()) return
         // LOCKED RULE (Bug 37): Space strategic layer IS WRAPPED
         _uiState.update {
             it.copy(
@@ -1295,6 +1386,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun resetSpaceCamera() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             it.copy(
                 spaceCameraX = SpaceCatalog.SPACE_WIDTH * 0.5f,
@@ -1304,6 +1396,7 @@ class GameViewModel : ViewModel() {
     }
 
     fun zoomCamera(factor: Float) {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             it.copy(
                 camera = clampPlanetCamera(
@@ -1320,24 +1413,29 @@ class GameViewModel : ViewModel() {
     fun zoomOut() = zoomCamera(0.80f)
 
     fun jumpToHq() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(x = sim.hqPos.first, y = sim.hqPos.second - 40f))) }
     }
 
     fun jumpToColony() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(x = sim.colonyPos.first, y = sim.colonyPos.second))) }
     }
 
     fun jumpToNest() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(x = sim.nestPos.first, y = sim.nestPos.second))) }
     }
 
     fun jumpCameraTo(wx: Float, wy: Float) {
+        if (!isGameplayInputAllowed()) return
         _uiState.update {
             it.copy(camera = clampPlanetCamera(it.camera.copy(x = wx, y = wy)))
         }
     }
 
     fun resetZoom() {
+        if (!isGameplayInputAllowed()) return
         _uiState.update { it.copy(camera = clampPlanetCamera(it.camera.copy(zoom = PlaceholderTuning.ZOOM_DEFAULT))) }
     }
 

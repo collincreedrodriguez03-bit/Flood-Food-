@@ -87,6 +87,7 @@ import com.example.game.GameUiState
 import com.example.game.ViewLayer
 import com.example.game.render.BattlefieldCanvas
 import com.example.game.render.TacticalMinimap
+import com.example.game.sim.BuildInfo
 import com.example.game.sim.BuildingType
 import com.example.game.sim.Faction
 import com.example.game.sim.FloodStage
@@ -280,7 +281,7 @@ fun GameHudScreen(
                             softWrap = false,
                         )
                         Text(
-                            text = PlaceholderTuning.BUILD_VERSION,
+                            text = BuildInfo.displayVersion,
                             style = MaterialTheme.typography.labelSmall,
                             color = UnscOliveBright,
                             maxLines = 1,
@@ -1017,7 +1018,7 @@ fun GameHudScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("PAUSED · ${PlaceholderTuning.BUILD_VERSION.uppercase()}", style = MaterialTheme.typography.titleMedium, color = AlertAmber)
+                        Text("PAUSED · ${BuildInfo.uppercaseVersion}", style = MaterialTheme.typography.titleMedium, color = AlertAmber)
                         Text(
                             "No idle wave timer runs while paused or playing.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1032,6 +1033,10 @@ fun GameHudScreen(
                             onClick = onSaveGame,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_save_game_button"),
                         ) { Text(stringResource(R.string.action_save_game)) }
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_settings_button"),
+                        ) { Text(stringResource(R.string.action_settings)) }
                         OutlinedButton(
                             onClick = onRequestRetry,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_retry_button"),
@@ -1368,7 +1373,6 @@ private fun ConfirmActionDialog(
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(enabled = true, onClick = onCancel)
                 .consumeBackgroundTouches(),
         )
         Surface(

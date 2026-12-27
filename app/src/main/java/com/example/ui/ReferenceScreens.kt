@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.sim.BuildingType
+import com.example.game.sim.BuildInfo
 import com.example.game.sim.PlaceholderTuning
 import com.example.game.sim.UnitCatalog
 import com.example.game.sprites.SpriteAtlas
@@ -111,7 +112,7 @@ fun HowToPlayScreen(
             .background(VoidSlate),
     ) {
         RefHeader(
-            title = "HOW TO PLAY · ${PlaceholderTuning.BUILD_VERSION.uppercase()}",
+            title = "HOW TO PLAY · ${BuildInfo.uppercaseVersion}",
             subtitle = "Controls, Rules & Status Tags",
             onBack = onBack,
         )

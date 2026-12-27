@@ -33,14 +33,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.game.sim.PlaceholderTuning
+import com.example.game.sim.BuildInfo
 import com.example.ui.theme.MenuSpaceDeep
 import com.example.ui.theme.MenuTealBright
 
 /**
- * Static Main Menu — Build 1.0.25
+ * Static Main Menu — Build 1.0.26
  * Renders the exact attached Void Hunger 16:9 pixel-art menu target (`bg_void_hunger_menu.png`)
- * with crisp aspect-ratio lock, dynamic live version badge (`PlaceholderTuning.BUILD_VERSION`),
+ * with crisp aspect-ratio lock, dynamic live version badge (`BuildInfo.displayVersion`),
  * and interactive hitboxes aligned precisely to the 5 buttons:
  * CONTINUE / NEW GAME / HOW TO PLAY / UNIT INDEX / SETTINGS.
  * Zero animation, zero moving ships, zero battle scene.
@@ -171,7 +171,7 @@ fun MainMenuScreen(
                     .testTag("menu_version_label"),
             ) {
                 Text(
-                    text = PlaceholderTuning.BUILD_VERSION,
+                    text = BuildInfo.displayVersion,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
                         letterSpacing = 0.5.sp,
