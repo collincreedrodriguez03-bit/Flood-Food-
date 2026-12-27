@@ -94,11 +94,11 @@ class Build1026SafetyTruth2Test {
     fun versionConsistency_singleAuthoritativeBuildInfo_noStaleActiveLabels() {
         assertEquals(BuildConfig.VERSION_NAME, BuildInfo.versionName)
         assertEquals(BuildConfig.VERSION_CODE, BuildInfo.versionCode)
-        assertEquals("1.0.28", BuildInfo.versionName)
-        assertEquals(1028, BuildInfo.versionCode)
-        assertEquals("Build 1.0.28", BuildInfo.displayVersion)
-        assertEquals("BUILD 1.0.28", BuildInfo.badgeVersion)
-        assertEquals("BUILD 1.0.28", BuildInfo.uppercaseVersion)
+        assertEquals("1.0.29", BuildInfo.versionName)
+        assertEquals(1029, BuildInfo.versionCode)
+        assertEquals("Build 1.0.29", BuildInfo.displayVersion)
+        assertEquals("BUILD 1.0.29", BuildInfo.badgeVersion)
+        assertEquals("BUILD 1.0.29", BuildInfo.uppercaseVersion)
         assertEquals(BuildInfo.displayVersion, PlaceholderTuning.BUILD_VERSION)
 
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")
@@ -111,12 +111,12 @@ class Build1026SafetyTruth2Test {
         val settings = (File("src/main/java/com/example/ui/SettingsDialog.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/SettingsDialog.kt")).readText()
         val refs = (File("src/main/java/com/example/ui/ReferenceScreens.kt").takeIf { it.exists() } ?: File("app/src/main/java/com/example/ui/ReferenceScreens.kt")).readText()
 
-        assertTrue(gradle.contains("""versionName = "1.0.28""""))
-        assertTrue(gradle.contains("versionCode = 1028"))
-        assertTrue(strings.contains("BUILD 1.0.28"))
-        assertTrue(strings.contains("Build 1.0.28"))
-        assertTrue(readme.contains("Build 1.0.28") && readme.contains("versionCode = 1028"))
-        assertTrue(metadata.contains("Build 1.0.28"))
+        assertTrue(gradle.contains("""versionName = "1.0.29""""))
+        assertTrue(gradle.contains("versionCode = 1029"))
+        assertTrue(strings.contains("BUILD 1.0.29"))
+        assertTrue(strings.contains("Build 1.0.29"))
+        assertTrue(readme.contains("Build 1.0.29") && readme.contains("versionCode = 1029"))
+        assertTrue(metadata.contains("Build 1.0.29"))
 
         // All active UI screens derive from BuildInfo
         assertTrue(menu.contains("text = BuildInfo.displayVersion"))

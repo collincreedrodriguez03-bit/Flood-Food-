@@ -1,6 +1,6 @@
 # Void Hunger
 
-**Current Version:** `Build 1.0.28` (`versionName = "1.0.28"`, `versionCode = 1028`)
+**Current Version:** `Build 1.0.29` (`versionName = "1.0.29"`, `versionCode = 1029`)
 
 Void Hunger is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -74,7 +74,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > void_hunger_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.28`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `void_hunger_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.29`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `void_hunger_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -83,6 +83,6 @@ Include: Build version (`Build 1.0.28`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.28 — Mobile HUD redesign part 1 of 4: shared HudTokens, width+height responsive classes, single-row priority top bar, exact-value Status drawer, and non-overlapping dismissible alerts
+   Build 1.0.29 — Mobile HUD part 1 fix: deterministic z-order, capped non-overlapping Status drawer with exact values, instant view/overlay unmounts, and reliable top-bar Pause/Planet/Back hit areas
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

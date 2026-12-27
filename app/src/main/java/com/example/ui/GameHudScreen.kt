@@ -74,7 +74,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -213,6 +216,24 @@ fun GameHudScreen(
     val layoutDirection = LocalLayoutDirection.current
     val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
 
+    // Build 1.0.29: switching between Ground and Space always closes the Status drawer immediately.
+    LaunchedEffect(inSpace) {
+        if (isStatusDrawerOpen) {
+            isStatusDrawerOpen = HudTokens.isDrawerOpenAfterViewSwitch()
+        }
+    }
+    val handleToggleSpaceView: () -> Unit = {
+        isStatusDrawerOpen = HudTokens.isDrawerOpenAfterViewSwitch()
+        onToggleSpaceView()
+    }
+    val handleBackClick: () -> Unit = {
+        when (HudTokens.resolveBackAction(isStatusDrawerOpen)) {
+            HudBackAction.CLOSE_DRAWER -> isStatusDrawerOpen = false
+            HudBackAction.DELEGATE_VIEW_MODEL -> onBackClick()
+        }
+    }
+    val showRightSideControls = HudTokens.shouldShowRightSideControls(isStatusDrawerOpen)
+
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(VoidSlate)) {
         val (usableWidthDp, usableHeightDp) = HudTokens.usableWindowDp(
             totalWidthDp = maxWidth.value,
@@ -227,68 +248,71 @@ fun GameHudScreen(
         }
         val topBarClearance = HudTokens.topBarClearance(topBarPlan.windowClass)
 
-        // --- Layer 0: Full-bleed Planet Box Arena OR Wrapped 4-World Space Map ---
-        if (!inSpace) {
-            BattlefieldCanvas(
-                snapshot = snap,
-                camera = state.camera,
-                mode = state.mode,
-                buildGhost = state.buildGhost,
-                showWrapGrid = state.developerModeEnabled && state.showWrapGrid,
-                onTapWorld = onTapWorld,
-                onMoveGhostWorld = onMoveGhostWorld,
-                onBoxSelectWorld = onBoxSelectWorld,
-                onPanWorld = onPanWorld,
-                onZoom = onZoom,
-                onViewportSizeChanged = onViewportSizeChanged,
-                orbitalPreviewWorld = state.orbitalPreviewWorld,
-                modifier = Modifier.fillMaxSize().testTag("battlefield_canvas"),
-            )
-        } else {
-            SpaceOverlayHud(
-                space = snap.spaceState,
-                spaceCameraX = state.spaceCameraX,
-                spaceCameraY = state.spaceCameraY,
-                spaceZoom = state.spaceZoom,
-                simTimeSec = snap.simTimeSec,
-                supply = snap.supply,
-                credits = snap.credits,
-                mode = state.spaceMode,
-                isInteractionAllowed = snap.phase == GamePhase.PLAYING,
-                showInfoCard = state.showSpaceInfoCard,
-                showDestPanel = state.showSpaceDestPanel,
-                showEventLog = state.showEventLog,
-                topBarClearance = topBarClearance,
-                onToggleInfoCard = onToggleObjectiveCard,
-                onToggleDestPanel = onToggleSpaceDestPanel,
-                onCloseDestPanel = onCloseSpaceDestPanel,
-                onSelectLocation = onSelectSpaceLocation,
-                onTapSpaceWorld = onTapSpaceWorld,
-                onTapSpaceScreen = onTapSpaceScreen,
-                onBoxSelectSpace = onBoxSelectSpace,
-                onPanSpace = onPanSpace,
-                onPinchPanSpace = onPinchPanSpace,
-                onTravelOrLand = onTravelOrLand,
-                onFleetStrike = onFleetStrike,
-                onSendConvoy = onSendConvoy,
-                onReinforceDefense = onReinforceDefense,
-                onStartSetRally = onStartSetSpaceRally,
-                onRollCargo = onRollCargo,
-                onOpenInfestationHelp = { showInfestationHelp = true },
-                modifier = Modifier.fillMaxSize(),
-            )
+        // --- Layer 0: Keyed Ground / Space Swap (zero overlapping transition HUD frame) ---
+        key(inSpace) {
+            if (!inSpace) {
+                BattlefieldCanvas(
+                    snapshot = snap,
+                    camera = state.camera,
+                    mode = state.mode,
+                    buildGhost = state.buildGhost,
+                    showWrapGrid = state.developerModeEnabled && state.showWrapGrid,
+                    onTapWorld = onTapWorld,
+                    onMoveGhostWorld = onMoveGhostWorld,
+                    onBoxSelectWorld = onBoxSelectWorld,
+                    onPanWorld = onPanWorld,
+                    onZoom = onZoom,
+                    onViewportSizeChanged = onViewportSizeChanged,
+                    orbitalPreviewWorld = state.orbitalPreviewWorld,
+                    modifier = Modifier.fillMaxSize().zIndex(HudTokens.Z_WORLD).testTag("battlefield_canvas"),
+                )
+            } else {
+                SpaceOverlayHud(
+                    space = snap.spaceState,
+                    spaceCameraX = state.spaceCameraX,
+                    spaceCameraY = state.spaceCameraY,
+                    spaceZoom = state.spaceZoom,
+                    simTimeSec = snap.simTimeSec,
+                    supply = snap.supply,
+                    credits = snap.credits,
+                    mode = state.spaceMode,
+                    isInteractionAllowed = snap.phase == GamePhase.PLAYING,
+                    showInfoCard = state.showSpaceInfoCard,
+                    showDestPanel = state.showSpaceDestPanel,
+                    showEventLog = state.showEventLog,
+                    showRightPanel = showRightSideControls,
+                    topBarClearance = topBarClearance,
+                    onToggleInfoCard = onToggleObjectiveCard,
+                    onToggleDestPanel = onToggleSpaceDestPanel,
+                    onCloseDestPanel = onCloseSpaceDestPanel,
+                    onSelectLocation = onSelectSpaceLocation,
+                    onTapSpaceWorld = onTapSpaceWorld,
+                    onTapSpaceScreen = onTapSpaceScreen,
+                    onBoxSelectSpace = onBoxSelectSpace,
+                    onPanSpace = onPanSpace,
+                    onPinchPanSpace = onPinchPanSpace,
+                    onTravelOrLand = onTravelOrLand,
+                    onFleetStrike = onFleetStrike,
+                    onSendConvoy = onSendConvoy,
+                    onReinforceDefense = onReinforceDefense,
+                    onStartSetRally = onStartSetSpaceRally,
+                    onRollCargo = onRollCargo,
+                    onOpenInfestationHelp = { showInfestationHelp = true },
+                    modifier = Modifier.fillMaxSize().zIndex(HudTokens.Z_WORLD),
+                )
+            }
         }
 
-        // --- Shared Single-Row Top Bar (Build 1.0.28 Foundation + HudTokens) ---
+        // --- Shared Single-Row Top Bar (ALWAYS above all non-modal HUD layers!) ---
         HudTopBar(
             state = state,
             inSpace = inSpace,
             plan = topBarPlan,
             isStatusDrawerOpen = isStatusDrawerOpen,
             onToggleStatusDrawer = { isStatusDrawerOpen = !isStatusDrawerOpen },
-            onBackClick = onBackClick,
+            onBackClick = handleBackClick,
             onToggleEventLog = onToggleEventLog,
-            onToggleSpaceView = onToggleSpaceView,
+            onToggleSpaceView = handleToggleSpaceView,
             onCycleSpeed = onCycleSpeed,
             onOpenSettings = onOpenSettings,
             onTogglePause = onTogglePause,
@@ -314,23 +338,24 @@ fun GameHudScreen(
                     )
                 }
             },
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(HudTokens.Z_TOP_BAR),
         )
 
-        // --- Single Overflow & Exact-Value Status Drawer ---
+        // --- Single Overflow & Exact-Value Status Drawer (above zoom/panels, below top bar) ---
         HudStatusDrawer(
             visible = isStatusDrawerOpen,
             state = state,
             inSpace = inSpace,
             plan = topBarPlan,
             topBarClearance = topBarClearance,
+            usableWidthDp = usableWidthDp,
             usableHeightDp = usableHeightDp,
             onClose = { isStatusDrawerOpen = false },
             onToggleEventLog = onToggleEventLog,
             onOpenSettings = onOpenSettings,
-            onBackClick = onBackClick,
+            onBackClick = handleBackClick,
             onOpenInfestationHelp = { showInfestationHelp = true },
-            modifier = Modifier.align(Alignment.TopEnd),
+            modifier = Modifier.align(Alignment.TopEnd).zIndex(HudTokens.Z_STATUS_DRAWER),
         )
 
         // --- Sequential Alert / Toast Stack (strictly below top bar, never overlapping) ---
@@ -342,7 +367,7 @@ fun GameHudScreen(
             onDismissToast = { tick -> dismissedToastTick = tick },
             onCancelOrbitalSupport = onCancelOrbitalSupport,
             onDismissCrashNotice = onDismissCrashNotice,
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(HudTokens.Z_ALERTS),
         )
 
         // --- Planet Collapsible Corner Overlays (Objective & Minimap) ---
@@ -351,6 +376,7 @@ fun GameHudScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .zIndex(HudTokens.Z_CORNER_OVERLAYS)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                         .padding(top = topBarClearance, start = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -484,10 +510,12 @@ fun GameHudScreen(
                 }
             }
 
-            // Top-Right: Collapsible Minimap + Zoom Stack
+            // Top-Right: Collapsible Minimap + Zoom Stack (hidden while Status drawer open)
+            if (showRightSideControls) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .zIndex(HudTokens.Z_CORNER_OVERLAYS)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(top = topBarClearance, end = 8.dp),
                 horizontalAlignment = Alignment.End,
@@ -559,11 +587,13 @@ fun GameHudScreen(
                     }
                 }
             }
-        } else {
-            // Space Zoom In / Zoom Out / Reset stack (48dp targets, clear of top-right planet panel)
+            }
+        } else if (showRightSideControls) {
+            // Space Zoom In / Zoom Out / Reset stack (hidden while Status drawer open)
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .zIndex(HudTokens.Z_CORNER_OVERLAYS)
                     .displayCutoutPadding()
                     .padding(end = 8.dp, top = 48.dp)
                     .background(HudScrim, MaterialTheme.shapes.small)
@@ -592,6 +622,7 @@ fun GameHudScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .zIndex(HudTokens.Z_BOTTOM_DOCK)
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -866,11 +897,12 @@ fun GameHudScreen(
             }
         }
 
-        // --- Collapsible Event Log Drawer (BUG 16: closed by default; raw tags/timers Developer-only per Bug 2) ---
-        AnimatedVisibility(
-            visible = state.showEventLog,
+        // --- Collapsible Event Log Drawer (instant unmount when closed — zero ghost hit area) ---
+        if (state.showEventLog) {
+        Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .zIndex(HudTokens.Z_EVENT_LOG)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(top = topBarClearance, start = 8.dp),
         ) {
@@ -934,12 +966,14 @@ fun GameHudScreen(
                 }
             }
         }
+        }
 
-        // --- Pause Overlay (Build 1.0.25: consumes all touches so nothing leaks to canvas/HUD) ---
+        // --- Pause Overlay (Build 1.0.25: consumes all touches above top bar & HUD) ---
         if (snap.phase == GamePhase.PAUSED) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(HudTokens.Z_MODAL_PAUSE)
                     .background(Color(0x990B0E0C))
                     .testTag("pause_overlay"),
                 contentAlignment = Alignment.Center,
@@ -1028,6 +1062,7 @@ fun GameHudScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(HudTokens.Z_MODAL_PAUSE)
                     .background(Color(0xBB0A0D0B))
                     .testTag("end_state_overlay"),
                 contentAlignment = Alignment.Center,
@@ -1089,6 +1124,7 @@ fun GameHudScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(HudTokens.Z_TRANSITION)
                     .background(Color.Black.copy(alpha = state.transitionAlpha.coerceIn(0f, 1f)))
                     .consumeBackgroundTouches()
                     .testTag("travel_transition_overlay"),
@@ -1112,10 +1148,12 @@ fun GameHudScreen(
         }
         // --- Infestation Metrics Breakdown Dialog (BUG 8) ---
         if (showInfestationHelp) {
-            InfestationHelpDialog(
-                snapshot = snap,
-                onDismiss = { showInfestationHelp = false },
-            )
+            Box(modifier = Modifier.fillMaxSize().zIndex(HudTokens.Z_MODAL_HELP)) {
+                InfestationHelpDialog(
+                    snapshot = snap,
+                    onDismiss = { showInfestationHelp = false },
+                )
+            }
         }
     }
 }
@@ -1274,6 +1312,7 @@ private fun ConfirmActionDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(HudTokens.Z_MODAL_CONFIRM)
             .background(Color(0xBB070A08))
             .testTag(overlayTag),
         contentAlignment = Alignment.Center,

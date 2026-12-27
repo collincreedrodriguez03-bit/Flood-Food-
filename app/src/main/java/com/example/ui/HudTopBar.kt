@@ -1,12 +1,12 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -66,6 +69,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,11 +95,12 @@ internal fun Modifier.blockHudPassThrough(): Modifier = this.pointerInput(Unit) 
 }
 
 /**
- * BUILD 1.0.28 — Single-row responsive top bar built strictly from [HudTokens].
- * - Always visible and never covered by panels or alerts.
+ * BUILD 1.0.29 — Single-row responsive top bar built strictly from [HudTokens].
+ * - Always visible above all non-modal HUD layers (zIndex set by caller).
+ * - Background touch blocker sits as a SIBLING behind buttons, never wrapping them.
+ * - Metrics row is clipped so labels/clickables can never spill onto right-side buttons.
  * - Pause, Supply, Credits, Power, and Infestation are always visible/readable.
  * - Overflow metrics live in the single Status drawer toggled by [hud_status_drawer_toggle].
- * - Safe-area aware (clears status bar, display cutout, horizontal system bars).
  */
 @Composable
 fun HudTopBar(
@@ -127,12 +132,18 @@ fun HudTopBar(
     val isFast = state.speedMultiplier > 1.5f
     val compact = plan.useCompactNumbers
 
-    Surface(
-        color = HudTokens.SurfaceBar,
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .blockHudPassThrough(),
+            .height(IntrinsicSize.Min),
     ) {
+        // Sibling background scrim swallows unhandled map touches without wrapping button handlers.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(HudTokens.SurfaceBar)
+                .blockHudPassThrough(),
+        )
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -174,7 +185,9 @@ fun HudTopBar(
                     }
 
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clipToBounds(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(HudTokens.SPACE_SM),
                     ) {
@@ -348,34 +361,33 @@ fun HudTopBar(
                         }
                     }
 
-                    // Pause — ALWAYS visible, strong high-contrast indicator when paused
+                    // Pause — ALWAYS visible, dedicated M3 Surface button with clear paused highlight
                     val pauseShape = RoundedCornerShape(HudTokens.CORNER_RADIUS_SM)
-                    Box(
+                    Surface(
+                        onClick = onTogglePause,
+                        color = if (isPaused) HudTokens.SurfacePausedChip else Color(0x660A1318),
+                        shape = pauseShape,
                         modifier = Modifier
                             .size(HudTokens.MIN_TAP_TARGET)
-                            .background(
-                                color = if (isPaused) HudTokens.SurfacePausedChip else Color.Transparent,
-                                shape = pauseShape,
-                            )
                             .border(
                                 width = if (isPaused) HudTokens.BORDER_STRONG else HudTokens.BORDER_THIN,
                                 color = if (isPaused) HudTokens.BorderAlertAmber else HudTokens.BorderAccentTealDim,
                                 shape = pauseShape,
                             )
-                            .clickable(onClick = onTogglePause)
                             .semantics {
                                 contentDescription = if (isPaused) "Resume game" else "Pause game"
                                 stateDescription = if (isPaused) "Paused" else "Running"
                             }
                             .testTag("hud_pause_button"),
-                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                            contentDescription = null,
-                            tint = if (isPaused) HudTokens.BorderAlertAmber else HudTokens.TextPrimary,
-                            modifier = Modifier.size(HudTokens.ICON_MD),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                contentDescription = null,
+                                tint = if (isPaused) HudTokens.BorderAlertAmber else HudTokens.TextPrimary,
+                                modifier = Modifier.size(HudTokens.ICON_MD),
+                            )
+                        }
                     }
                 }
             }
@@ -458,30 +470,30 @@ private fun HudTopActionButton(
     testTag: String,
 ) {
     val shape = RoundedCornerShape(HudTokens.CORNER_RADIUS_SM)
-    Row(
+    Surface(
+        onClick = onClick,
+        color = if (selected) HudTokens.SurfacePillActive else Color(0x660A1318),
+        shape = shape,
         modifier = Modifier
             .heightIn(min = HudTokens.MIN_TAP_TARGET)
             .widthIn(min = HudTokens.MIN_TAP_TARGET)
-            .background(
-                color = if (selected) HudTokens.SurfacePillActive else Color(0x660A1318),
-                shape = shape,
-            )
             .border(
                 width = if (selected) HudTokens.BORDER_STRONG else HudTokens.BORDER_THIN,
                 color = if (selected) accentColor else HudTokens.BorderDefault,
                 shape = shape,
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = HudTokens.SPACE_SM)
             .semantics(mergeDescendants = true) {
                 contentDescription = contentDesc
                 this.selected = selected
                 stateDescription = if (selected) "Active" else "Inactive"
             }
             .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(HudTokens.SPACE_XXS),
     ) {
+        Row(
+            modifier = Modifier.padding(horizontal = HudTokens.SPACE_SM),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(HudTokens.SPACE_XXS),
+        ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -496,6 +508,7 @@ private fun HudTopActionButton(
             maxLines = 1,
             softWrap = false,
         )
+        }
     }
 }
 
@@ -512,6 +525,7 @@ fun HudStatusDrawer(
     inSpace: Boolean,
     plan: TopBarLayoutPlan,
     topBarClearance: Dp,
+    usableWidthDp: Float,
     usableHeightDp: Float,
     onClose: () -> Unit,
     onToggleEventLog: () -> Unit,
@@ -520,29 +534,33 @@ fun HudStatusDrawer(
     onOpenInfestationHelp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Immediate unmount when closed: zero exit-animation ghost hit area or overlapping frame.
+    if (!visible) return
+
     val snap = state.snapshot
+    val drawerWidth = HudTokens.drawerMaxWidthDp(usableWidthDp).dp
     val maxDrawerHeight = minOf(
         HudTokens.drawerMaxHeightFor(plan.windowClass),
         (usableHeightDp * 0.72f).coerceAtLeast(180f).dp,
     )
-    AnimatedVisibility(
-        visible = visible,
+    val shape = RoundedCornerShape(HudTokens.CORNER_RADIUS_MD)
+    Box(
         modifier = modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(top = topBarClearance, end = HudTokens.SPACE_SM),
+            .padding(top = topBarClearance, end = HudTokens.SPACE_SM)
+            .width(drawerWidth)
+            .heightIn(max = maxDrawerHeight)
+            .testTag("hud_status_drawer"),
     ) {
-        val shape = RoundedCornerShape(HudTokens.CORNER_RADIUS_MD)
-        Surface(
-            color = HudTokens.SurfaceDrawer,
-            shape = shape,
+        // Sibling background touch-blocker prevents map pan/tap leak without wrapping drawer buttons.
+        Box(
             modifier = Modifier
-                .widthIn(min = HudTokens.DRAWER_MIN_WIDTH, max = HudTokens.DRAWER_MAX_WIDTH)
-                .heightIn(max = maxDrawerHeight)
+                .matchParentSize()
+                .background(HudTokens.SurfaceDrawer, shape)
                 .border(HudTokens.BORDER_STRONG, HudTokens.BorderAccentTealDim, shape)
-                .blockHudPassThrough()
-                .testTag("hud_status_drawer"),
-        ) {
-            Column(modifier = Modifier.padding(HudTokens.PANEL_PADDING)) {
+                .blockHudPassThrough(),
+        )
+        Column(modifier = Modifier.fillMaxWidth().padding(HudTokens.PANEL_PADDING)) {
                 // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -735,7 +753,6 @@ fun HudStatusDrawer(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -769,7 +786,7 @@ private fun HudDrawerRow(
             tint = valueColor,
             modifier = Modifier.size(HudTokens.ICON_SM),
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = HudTokens.SPACE_XS)) {
             Text(
                 text = label,
                 fontSize = HudTokens.TEXT_SECONDARY_SIZE,
@@ -792,7 +809,10 @@ private fun HudDrawerRow(
             fontSize = HudTokens.TEXT_PRIMARY_SIZE,
             fontWeight = FontWeight.Bold,
             color = valueColor,
+            textAlign = TextAlign.End,
             maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.wrapContentWidth(),
         )
     }
 }
@@ -836,14 +856,18 @@ fun HudAlertStack(
         if (showOrbital) {
             val secLeft = ceil(state.orbitalTargetingRemainingSec).toInt().coerceAtLeast(1)
             val shape = RoundedCornerShape(HudTokens.CORNER_RADIUS_SM)
-            Surface(
-                color = HudTokens.SurfaceAlertOrbital,
-                shape = shape,
+            Box(
                 modifier = Modifier
-                    .border(HudTokens.BORDER_STRONG, HudTokens.BorderOrbital, shape)
-                    .blockHudPassThrough()
+                    .height(IntrinsicSize.Min)
                     .testTag("orbital_targeting_banner"),
             ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(HudTokens.SurfaceAlertOrbital, shape)
+                        .border(HudTokens.BORDER_STRONG, HudTokens.BorderOrbital, shape)
+                        .blockHudPassThrough(),
+                )
                 Row(
                     modifier = Modifier.padding(
                         start = HudTokens.ALERT_PADDING_H,
@@ -890,14 +914,18 @@ fun HudAlertStack(
 
         if (showCrash) {
             val shape = RoundedCornerShape(HudTokens.CORNER_RADIUS_SM)
-            Surface(
-                color = HudTokens.SurfaceAlertDanger,
-                shape = shape,
+            Box(
                 modifier = Modifier
-                    .border(HudTokens.BORDER_STRONG, HudTokens.BorderAlertRed, shape)
-                    .blockHudPassThrough()
+                    .height(IntrinsicSize.Min)
                     .testTag("crash_recovery_banner"),
             ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(HudTokens.SurfaceAlertDanger, shape)
+                        .border(HudTokens.BORDER_STRONG, HudTokens.BorderAlertRed, shape)
+                        .blockHudPassThrough(),
+                )
                 Row(
                     modifier = Modifier.padding(
                         start = HudTokens.ALERT_PADDING_H,
@@ -952,14 +980,18 @@ fun HudAlertStack(
                 else -> Icons.Filled.Info
             }
             val shape = RoundedCornerShape(HudTokens.CORNER_RADIUS_SM)
-            Surface(
-                color = HudTokens.SurfaceAlert,
-                shape = shape,
+            Box(
                 modifier = Modifier
-                    .border(HudTokens.BORDER_THIN, accent, shape)
-                    .blockHudPassThrough()
+                    .height(IntrinsicSize.Min)
                     .testTag("hud_order_toast"),
             ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(HudTokens.SurfaceAlert, shape)
+                        .border(HudTokens.BORDER_THIN, accent, shape)
+                        .blockHudPassThrough(),
+                )
                 Row(
                     modifier = Modifier
                         .clickable { onDismissToast(state.orderToastTick) }

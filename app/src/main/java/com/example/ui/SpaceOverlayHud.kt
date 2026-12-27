@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -122,6 +121,7 @@ fun SpaceOverlayHud(
     showInfoCard: Boolean = false,
     showDestPanel: Boolean = false,
     showEventLog: Boolean = false,
+    showRightPanel: Boolean = true,
     topBarClearance: Dp = HudTokens.topBarClearance(HudWindowClass.COMPACT),
     onToggleInfoCard: () -> Unit = {},
     onToggleDestPanel: () -> Unit = {},
@@ -203,7 +203,7 @@ fun SpaceOverlayHud(
                         .testTag("space_info_toggle"),
                 )
 
-                AnimatedVisibility(visible = showInfoCard) {
+                if (showInfoCard) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         InfestationThirdsMeter(
                             percent = space.globalInfestationPercent,
@@ -255,7 +255,8 @@ fun SpaceOverlayHud(
             }
         }
 
-        // Top-Right: Collapsed Planet Bar (Planet name + Expand + Close) & Capped Scrollable Panel
+        // Top-Right: Collapsed Planet Bar (hidden while Status drawer open to eliminate overlap)
+        if (showRightPanel) {
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -350,10 +351,9 @@ fun SpaceOverlayHud(
                 }
             }
 
-            AnimatedVisibility(visible = showDestPanel && selected != null) {
-                if (selected != null) {
-                    Surface(
-                        color = HudScrimStrong,
+            if (showDestPanel && selected != null) {
+                Surface(
+                    color = HudScrimStrong,
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .widthIn(min = 215.dp, max = 265.dp)

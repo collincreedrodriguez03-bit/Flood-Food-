@@ -65,6 +65,15 @@ data class TopBarLayoutPlan(
 )
 
 /**
+ * Pure Back-button resolution result inside GameHudScreen.
+ * Closing an open Status drawer always takes priority over pausing behind it.
+ */
+enum class HudBackAction {
+    CLOSE_DRAWER,
+    DELEGATE_VIEW_MODEL,
+}
+
+/**
  * Pure UI-only state for the single Status overflow drawer.
  * Toggling or closing never touches simulation state, selection, fleet, or Pause.
  */
@@ -77,12 +86,25 @@ data class StatusDrawerState(
 }
 
 /**
- * BUILD 1.0.28 — Single authoritative token source for Void Hunger HUD foundation,
+ * BUILD 1.0.29 — Single authoritative token source for Void Hunger HUD foundation,
  * top bar, status drawer, and alerts. Later HUD redesign parts reuse these tokens.
  *
  * All breakpoints marked [PH] are playtest-tunable values.
  */
 object HudTokens {
+    // --- Deterministic z-order stack (prevents any overlay from stealing top-bar taps) ---
+    const val Z_WORLD = 0f
+    const val Z_CORNER_OVERLAYS = 10f
+    const val Z_BOTTOM_DOCK = 12f
+    const val Z_EVENT_LOG = 14f
+    const val Z_ALERTS = 15f
+    const val Z_STATUS_DRAWER = 18f
+    const val Z_TOP_BAR = 20f
+    const val Z_MODAL_PAUSE = 30f
+    const val Z_MODAL_CONFIRM = 35f
+    const val Z_TRANSITION = 40f
+    const val Z_MODAL_HELP = 45f
+
     // --- Accessibility & typography floors (strictly enforced; never shrink below) ---
     const val MIN_TAP_TARGET_DP = 48f
     const val TEXT_PRIMARY_SP = 14f
@@ -114,7 +136,7 @@ object HudTokens {
     val SPACE_MD: Dp = 12.dp
     val SPACE_LG: Dp = 16.dp
 
-    val TOP_BAR_PADDING_H: Dp = 8.dp
+    val TOP_BAR_PADDING_H: Dp = 10.dp
     val TOP_BAR_PADDING_V: Dp = 4.dp
     val PANEL_PADDING: Dp = 12.dp
 
@@ -126,20 +148,23 @@ object HudTokens {
     val ICON_SM: Dp = 18.dp
     val ICON_MD: Dp = 22.dp
 
-    // --- Top bar heights [PH] ---
-    val TOP_BAR_HEIGHT_COMPACT: Dp = 54.dp
-    val TOP_BAR_HEIGHT_MEDIUM: Dp = 58.dp
-    val TOP_BAR_HEIGHT_LARGE: Dp = 62.dp
+    // --- Top bar heights [PH] (ensures clean clearance below 48dp targets + padding + divider) ---
+    val TOP_BAR_HEIGHT_COMPACT: Dp = 58.dp
+    val TOP_BAR_HEIGHT_MEDIUM: Dp = 60.dp
+    val TOP_BAR_HEIGHT_LARGE: Dp = 64.dp
 
     // --- Alert & toast dimensions [PH] ---
-    val ALERT_GAP: Dp = 6.dp
+    val ALERT_GAP: Dp = 8.dp
     val ALERT_MAX_WIDTH: Dp = 380.dp
     val ALERT_PADDING_H: Dp = 12.dp
     val ALERT_PADDING_V: Dp = 6.dp
 
-    // --- Status drawer dimensions [PH] ---
-    val DRAWER_MIN_WIDTH: Dp = 276.dp
-    val DRAWER_MAX_WIDTH: Dp = 360.dp
+    // --- Status drawer dimensions [PH] (capped so center battlefield stays unobstructed) ---
+    const val DRAWER_MIN_WIDTH_DP = 248f
+    const val DRAWER_MAX_WIDTH_DP = 316f
+    const val DRAWER_MAX_WIDTH_FRACTION = 0.42f
+    val DRAWER_MIN_WIDTH: Dp = DRAWER_MIN_WIDTH_DP.dp
+    val DRAWER_MAX_WIDTH: Dp = DRAWER_MAX_WIDTH_DP.dp
     val DRAWER_MAX_HEIGHT_COMPACT: Dp = 260.dp
     val DRAWER_MAX_HEIGHT_EXPANDED: Dp = 400.dp
 
@@ -203,6 +228,26 @@ object HudTokens {
         HudWindowClass.COMPACT -> DRAWER_MAX_HEIGHT_COMPACT
         HudWindowClass.MEDIUM, HudWindowClass.LARGE -> DRAWER_MAX_HEIGHT_EXPANDED
     }
+
+    /**
+     * Computes a bounded drawer width that keeps exact numeric values fully readable
+     * without covering the center of the battlefield on landscape phones.
+     */
+    fun drawerMaxWidthDp(usableWidthDp: Float): Float {
+        val maxAllowed = (usableWidthDp - 16f).coerceAtLeast(200f)
+        val fractionCap = (usableWidthDp * DRAWER_MAX_WIDTH_FRACTION).coerceAtMost(DRAWER_MAX_WIDTH_DP)
+        return fractionCap.coerceAtLeast(minOf(DRAWER_MIN_WIDTH_DP, maxAllowed)).coerceAtMost(maxAllowed)
+    }
+
+    /** Right-side zoom stack & Space planet bar hide while Status drawer is open to eliminate overlap. */
+    fun shouldShowRightSideControls(isStatusDrawerOpen: Boolean): Boolean = !isStatusDrawerOpen
+
+    /** Switching between Ground and Space always closes the Status drawer immediately. */
+    fun isDrawerOpenAfterViewSwitch(): Boolean = false
+
+    /** Top-bar Back closes an open Status drawer before delegating to GameViewModel.navigateBack(). */
+    fun resolveBackAction(isStatusDrawerOpen: Boolean): HudBackAction =
+        if (isStatusDrawerOpen) HudBackAction.CLOSE_DRAWER else HudBackAction.DELEGATE_VIEW_MODEL
 
     /**
      * Subtracts safe system insets from full window dimensions so classification
