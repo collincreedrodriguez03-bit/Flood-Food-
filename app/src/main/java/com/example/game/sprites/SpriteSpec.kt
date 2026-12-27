@@ -3,7 +3,7 @@ package com.example.game.sprites
 enum class SpriteFaction(val label: String) {
     UNSC("Colonial Defense Force"),
     PASSIVE("Passive"),
-    FLOOD("The Hunger"),
+    FLOOD("The Paratelevore"),
 }
 
 enum class SpriteCategory(val label: String) {
@@ -15,7 +15,7 @@ enum class SpriteCategory(val label: String) {
     PASSIVE_GROUND_AIR("Passive Ground/Air"),
     PASSIVE_SPACE("Passive Space"),
     PASSIVE_BUILDING("Passive Buildings"),
-    FLOOD_FORM("Hunger Biomass"),
+    FLOOD_FORM("Paratelevore Biomass"),
     UNSC_BASE("CDF Base [2A]"),
 }
 

@@ -270,22 +270,22 @@ class Build1024MatchStateTruthTest {
         loadedSim.loadFromJson(root.toString())
 
         val ring = loadedSim.strategicLocations.first { it.id == SpaceCatalog.ID_RING }
-        assertEquals("The Hunger Ring", ring.name)
+        assertEquals("The Feeding Ring", ring.name)
         assertTrue("UNSCANNED must remain uncorrupted", ring.alertText!!.contains("UNSCANNED"))
         assertFalse(ring.alertText!!.contains("Flood"))
-        assertTrue(ring.alertText!!.contains("Hunger outbreak"))
+        assertTrue(ring.alertText!!.contains("Paratelevore outbreak"))
 
         val decoded = GameSaveCodec.decode(root.toString())
         assertEquals("Empty Dropship", decoded.fleetCargoPreview)
 
         val initEvent = loadedSim.eventLog.first { it.id == 777 }.message
-        assertTrue(initEvent.contains("Void Hunger"))
-        assertTrue(initEvent.contains("The Hunger"))
+        assertTrue(initEvent.contains("Paratelevore"))
+        assertTrue(initEvent.contains("The Paratelevore"))
         assertTrue(initEvent.contains("Rifle Squad"))
         assertTrue(initEvent.contains("Gun Buggy"))
         assertTrue(initEvent.contains("Armored Trooper"))
         assertTrue(initEvent.contains("Hivemind"))
-        listOf("Flood Food", "The Flood", "Marine", "Warthog", "Spartan-II", "Gravemind").forEach { oldName ->
+        listOf("Void Hunger", "Flood Food", "The Flood", "The Hunger", "Marine", "Warthog", "Spartan-II", "Gravemind").forEach { oldName ->
             assertFalse("Old name '$oldName' must not survive load: $initEvent", initEvent.contains(oldName))
         }
 
@@ -294,11 +294,11 @@ class Build1024MatchStateTruthTest {
         assertEquals("1x Rifle Squad, CDF Escort", actor.cargoSummary)
 
         val alertMsg = loadedSim.spaceAlerts.first { it.id == 888 }.message
-        assertTrue(alertMsg.contains("CDF scouted The Hunger Ring"))
-        assertTrue(alertMsg.contains("Hunger Mass"))
+        assertTrue(alertMsg.contains("CDF scouted The Feeding Ring"))
+        assertTrue(alertMsg.contains("Paratelevore Mass"))
         assertTrue(alertMsg.contains("Parasite Pod"))
         assertTrue(alertMsg.contains("Infected Host"))
-        listOf("Ring Installation", "Pelican", "Flood Food", "The Flood", "Flood Mass", "Infection Form", "Combat Form").forEach { oldName ->
+        listOf("Ring Installation", "The Hunger Ring", "Pelican", "Void Hunger", "Flood Food", "The Flood", "The Hunger", "Flood Mass", "Infection Form", "Combat Form").forEach { oldName ->
             assertFalse("Old name '$oldName' must not survive load: $alertMsg", alertMsg.contains(oldName))
         }
     }

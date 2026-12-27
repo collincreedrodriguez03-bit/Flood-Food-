@@ -18,19 +18,19 @@ enum class LocationOwner(val label: String) {
     UNSC("CDF"),
     CONTESTED("Contested"),
     PASSIVE("Neutral"),
-    FLOOD_HELD("Hunger-Held"),
+    FLOOD_HELD("Paratelevore-Held"),
 }
 
 /**
  * Global Infestation % Thirds (HUD + animation/extensions change by third):
  * 0-33: Feral
  * 34-66: Hive / Pods
- * 67-100: Hunger World / Carriers / Space Spread
+ * 67-100: Paratelevore World / Carriers / Space Spread
  */
 enum class InfestationThird(val label: String, val rangeLabel: String, val behaviorNote: String) {
     FERAL("Feral", "0–33%", "Local infestation · Containment window"),
     HIVE_PODS("Hive / Pods", "34–66%", "Active spore pods · Evolved Forms unlocked"),
-    FLOOD_WORLD("Hunger World", "67–100%", "Hunger carriers & rapid space spread"),
+    FLOOD_WORLD("Paratelevore World", "67–100%", "Paratelevore carriers & rapid space spread"),
     ;
 
     companion object {
@@ -299,7 +299,7 @@ object SpaceCatalog {
             // Ring starts hidden/growing with Flood (NOT consumed, NOT pre-alerted until scouted/detected!)
             StrategicLocation(
                 id = ID_RING,
-                name = "The Hunger Ring",
+                name = "The Feeding Ring",
                 biome = LocationBiome.RING,
                 x = 1180f,
                 y = 220f,

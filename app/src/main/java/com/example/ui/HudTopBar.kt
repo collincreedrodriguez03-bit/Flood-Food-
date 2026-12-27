@@ -250,7 +250,7 @@ fun HudTopBar(
                                     },
                                     valueColor = if (snap.floodDiscovered) HudTokens.TextSupply else HudTokens.TextSecondary,
                                     a11yLabel = if (snap.floodDiscovered) {
-                                        "Hunger Mass ${snap.floodMass} of ${snap.waveMassThreshold}, waves launched ${snap.wavesLaunched}, event only"
+                                        "Paratelevore Mass ${snap.floodMass} of ${snap.waveMassThreshold}, waves launched ${snap.wavesLaunched}, event only"
                                     } else {
                                         "Wave telemetry unscanned"
                                     },
@@ -578,7 +578,7 @@ fun HudStatusDrawer(
                             modifier = Modifier.size(HudTokens.ICON_SM),
                         )
                         Text(
-                            text = "STATUS · EXACT VALUES",
+                            text = "PARATELEVORE · STATUS",
                             fontSize = HudTokens.TEXT_PRIMARY_SIZE,
                             fontWeight = FontWeight.Bold,
                             color = HudTokens.BorderAccentTeal,
@@ -665,7 +665,7 @@ fun HudStatusDrawer(
                     )
                     HudDrawerRow(
                         icon = Icons.Filled.Waves,
-                        label = "Hunger Mass / Wave [PH]",
+                        label = "Paratelevore Mass / Wave [PH]",
                         value = if (snap.floodDiscovered) {
                             "${HudTokens.formatCompactCount(snap.floodMass, false)} / ${HudTokens.formatCompactCount(snap.waveMassThreshold, false)} · W${snap.wavesLaunched}"
                         } else {

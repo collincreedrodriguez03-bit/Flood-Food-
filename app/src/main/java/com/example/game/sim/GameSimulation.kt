@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Flood Food (Build 1.0.18).
+ * Pure Kotlin headless RTS simulation for Paratelevore (Build 1.0.29).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.
@@ -653,7 +653,7 @@ class GameSimulation(
             }
             if (ArenaMath.distance(x, y, other.x, other.y) < minDist) {
                 return if (other.kind == EntityKind.FLOOD_NEST) {
-                    BuildPlacementCheck(false, "Too close to Hunger Nest")
+                    BuildPlacementCheck(false, "Too close to Paratelevore Nest")
                 } else {
                     BuildPlacementCheck(false, "Blocked by ${other.displayName}")
                 }
@@ -1384,7 +1384,7 @@ class GameSimulation(
         podLaunchMass += amount
         totalMassEarned += amount
         updateFloodStageFromMass()
-        logEvent(reasonTag, "+$amount Hunger Mass (wave $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD}, hosts $consumedHostCount)", isFlood = true)
+        logEvent(reasonTag, "+$amount Paratelevore Mass (wave $floodMass/${PlaceholderTuning.WAVE_MASS_THRESHOLD}, hosts $consumedHostCount)", isFlood = true)
         while (floodMass >= PlaceholderTuning.WAVE_MASS_THRESHOLD) {
             val nest = entities.firstOrNull { it.isFloodNest } ?: break
             floodMass -= PlaceholderTuning.WAVE_MASS_THRESHOLD
@@ -1415,7 +1415,7 @@ class GameSimulation(
         }
         if (next != floodStage) {
             floodStage = next
-            logEvent("STAGE", "The Hunger evolved to ${next.label.uppercase()} (Mass: $totalMassEarned, hosts: $consumedHostCount)", isFlood = true, isAlert = true)
+            logEvent("STAGE", "The Paratelevore evolved to ${next.label.uppercase()} (Mass: $totalMassEarned, hosts: $consumedHostCount)", isFlood = true, isAlert = true)
         }
     }
 
@@ -1551,7 +1551,7 @@ class GameSimulation(
                         id = nextSpaceActorId++,
                         kind = SpaceActorKind.FLOOD_POD,
                         faction = Faction.FLOOD,
-                        label = "Hunger Ring Spore Pod ${idx + 1}",
+                        label = "Feeding Ring Spore Pod ${idx + 1}",
                         x = ax,
                         y = ay,
                         originId = ring.id,
@@ -2086,7 +2086,7 @@ class GameSimulation(
 
         // Bug 41: Scouting / landing at Ring discovers the hidden Flood outbreak!
         if (dest.isRingHiddenSource && !dest.floodDiscovered) {
-            discoverRingFlood("CDF scouted ${dest.name} — Hunger outbreak discovered!")
+            discoverRingFlood("CDF scouted ${dest.name} — Paratelevore outbreak discovered!")
         }
 
         syncActiveLocationStats()
@@ -2119,7 +2119,7 @@ class GameSimulation(
         if (ring.floodDiscovered) return
         ring.floodDiscovered = true
         ring.hasAlert = true
-        ring.alertText = "Hunger outbreak discovered on The Hunger Ring!"
+        ring.alertText = "Paratelevore outbreak discovered on The Feeding Ring!"
         ring.owner = if (ring.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
         // Reveal patrolling Flood pods orbiting Ring
         spaceActors.filter { it.faction == Faction.FLOOD && it.originId == ring.id }.forEach {
@@ -2233,7 +2233,7 @@ class GameSimulation(
         val target = strategicLocations.firstOrNull { it.id == targetLocationId }
             ?: return FleetActionResult(false, "UNKNOWN TARGET WORLD")
         if (target.id == activeLocationId && target.floodBodies == 0 && target.floodNests == 0) {
-            return FleetActionResult(false, "NO HUNGER TARGETS ON ${target.name.uppercase()}")
+            return FleetActionResult(false, "NO PARATELEVORE TARGETS ON ${target.name.uppercase()}")
         }
         // Build 1.0.22/1.0.24: Dispatch an EXISTING real unlocked fleet ship — NEVER spawn a free ship or redirect a paid convoy!
         val ship = aliveShips.firstOrNull { it.kind == SpaceActorKind.UNSC_ESCORT } ?: aliveShips.first()
@@ -2432,7 +2432,7 @@ class GameSimulation(
                 WrapMath.distance(it.x, it.y, ring.x, ring.y, SpaceCatalog.SPACE_WIDTH, SpaceCatalog.SPACE_HEIGHT) <= PlaceholderTuning.FLEET_VISION_RANGE
             }
             if (scouted) {
-                discoverRingFlood("Fleet sensors detected Hunger outbreak on ${ring.name}!")
+                discoverRingFlood("Fleet sensors detected Paratelevore outbreak on ${ring.name}!")
             }
         }
 
@@ -2467,7 +2467,7 @@ class GameSimulation(
         if (t.id == activeLocationId) {
             val targets = entities.filter { it.isFloodBody || it.isFloodNest }.take(2)
             if (targets.isEmpty()) {
-                addSpaceAlert(t.id, "${actor.label}: no Hunger targets remaining on ${t.name}", isFlood = false)
+                addSpaceAlert(t.id, "${actor.label}: no Paratelevore targets remaining on ${t.name}", isFlood = false)
                 return
             }
             spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
@@ -2488,7 +2488,7 @@ class GameSimulation(
                 spacePodInfestationPct = (spacePodInfestationPct - 25).coerceAtLeast(0)
             }
             syncActiveLocationStats()
-            logEvent("ORBITAL", "${actor.label} hit ${targets.size} Hunger ($kills destroyed) on ${t.name}!", isAlert = true)
+            logEvent("ORBITAL", "${actor.label} hit ${targets.size} Paratelevore ($kills destroyed) on ${t.name}!", isAlert = true)
             addSpaceAlert(t.id, "Orbital bombardment on ${t.name}: ${targets.size} hit, $kills destroyed", isFlood = false)
             return
         }
@@ -2498,7 +2498,7 @@ class GameSimulation(
             t.floodBodies = 0
             t.floodNests = 0
             t.infestationPercent = 0
-            addSpaceAlert(t.id, "${actor.label}: no Hunger targets remaining on ${t.name}", isFlood = false)
+            addSpaceAlert(t.id, "${actor.label}: no Paratelevore targets remaining on ${t.name}", isFlood = false)
             return
         }
         spaceBursts.add(SpaceBurstEffect(t.x, t.y, 48f, 0xFFFFE082L, 0.55f, 0.55f))
@@ -2599,7 +2599,7 @@ class GameSimulation(
                     n = spawnFloodNest(lx, ly)
                     nestPos = lx to ly
                     corruptionPatches.add(CorruptionPatch(lx, ly, 240f, 0.85f, 900 + nextEntityId))
-                    logEvent("BREACH", "${actor.kind.label} established a Hunger Nest on ${t.name}!", isFlood = true, isAlert = true)
+                    logEvent("BREACH", "${actor.kind.label} established a Paratelevore Nest on ${t.name}!", isFlood = true, isAlert = true)
                 }
                 spawnFloodUnit(EntityKind.FLOOD_INFECTION, n.x - 45f, n.y + 45f)
                 spawnFloodUnit(EntityKind.FLOOD_COMBAT, n.x - 25f, n.y + 65f)
@@ -2633,7 +2633,7 @@ class GameSimulation(
                 t.owner = if (t.infestationPercent >= 100) LocationOwner.FLOOD_HELD else LocationOwner.CONTESTED
             }
             t.hasAlert = true
-            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Hunger World! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest (0 Mass)"
+            t.alertText = if (t.owner == LocationOwner.FLOOD_HELD) "Paratelevore World! Launching carriers/spores!" else "${actor.kind.label} impact! +$infGain% Infest (0 Mass)"
             addSpaceAlert(t.id, "${t.name}: ${t.alertText}", isFlood = true)
         } else if (actor.kind == SpaceActorKind.UNSC_TRANSPORT) {
             // Build 1.0.23: Non-persistent transport grants NO free base, owner, defense HP, Hornet, Supply, or Credits!
@@ -3651,8 +3651,8 @@ class GameSimulation(
                     cityHelpAlertActive = true
                     if (cityHelpAlertCooldownSec <= 0f) {
                         cityHelpAlertCooldownSec = PlaceholderTuning.MILITIA_HELP_COOLDOWN_SEC
-                        logEvent("HELP", "Passive colony militia under Hunger attack — requesting CDF help!", isFlood = true, isAlert = true)
-                        addSpaceAlert(activeLocationId, "Colony distress call: The Hunger attacking civilians!", isFlood = true)
+                        logEvent("HELP", "Passive colony militia under Paratelevore attack — requesting CDF help!", isFlood = true, isAlert = true)
+                        addSpaceAlert(activeLocationId, "Colony distress call: The Paratelevore attacking civilians!", isFlood = true)
                     }
                 }
                 val dist = ArenaMath.distance(e.x, e.y, threat.x, threat.y)
@@ -4030,7 +4030,7 @@ class GameSimulation(
             target.alive = false
             bursts.add(BurstEffect(target.x, target.y, target.radius + 14f, 0xFFF2B63DL, 0.38f, 0.38f))
             if (target.kind == EntityKind.FLOOD_NEST) {
-                logEvent("DESTROY", "Biomass Nest destroyed! Clear remaining Hunger bodies to win.", isAlert = true)
+                logEvent("DESTROY", "Biomass Nest destroyed! Clear remaining Paratelevore bodies to win.", isAlert = true)
             } else {
                 logEvent("KILL", "Destroyed ${target.displayName}")
             }
@@ -4206,7 +4206,7 @@ class GameSimulation(
 
         if (totalBodies <= 0 && totalNests <= 0 && spaceFlood <= 0) {
             phase = GamePhase.VICTORY
-            logEvent("VICTORY", "ALL Hunger surface bodies, nests, AND Space Hunger destroyed!", isAlert = true)
+            logEvent("VICTORY", "ALL Paratelevore surface bodies, nests, AND Space Paratelevore destroyed!", isAlert = true)
         } else if (!rebuild) {
             phase = GamePhase.DEFEAT
             logEvent("DEFEAT", "No HQ/location or rebuild path remains (PROPOSED rule).", isFlood = true, isAlert = true)
@@ -4375,13 +4375,13 @@ class GameSimulation(
             )
         val objectiveAlert = when {
             !anyFloodDiscovered -> "Build base, protect civilians, scout space."
-            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging The Hunger!"
-            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Hunger pod!"
-            onFloodHeldOrRingThreat -> "Scout, defend, and attack Hunger nests & bodies on The Hunger Ring."
+            cityHelpAlertActive && entities.any { it.isFloodBody } -> "HELP! City militia engaging The Paratelevore!"
+            spaceActors.any { it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } -> "ALERT: Intercept detected Paratelevore pod!"
+            onFloodHeldOrRingThreat -> "Scout, defend, and attack Paratelevore nests & bodies on The Feeding Ring."
             infested > 0 -> "Defend city — ${effectiveStage.label} spreading ($infested infested)"
             floodNests > 0 -> "${effectiveStage.label} nest active — do NOT send lone Rifle Squads"
-            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "${effectiveStage.label} on The Hunger Ring — intercept pods / assault The Hunger Ring!"
-            else -> "Clear remaining Hunger bodies & nests."
+            strategicLocations.any { it.floodDiscovered && it.floodNests > 0 } -> "${effectiveStage.label} on The Feeding Ring — intercept pods / assault The Feeding Ring!"
+            else -> "Clear remaining Paratelevore bodies & nests."
         }
 
         entities.firstOrNull { it.isFloodNest }?.let { nestPos = it.x to it.y }

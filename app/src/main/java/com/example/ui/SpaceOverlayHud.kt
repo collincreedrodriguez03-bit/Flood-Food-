@@ -181,7 +181,7 @@ fun SpaceOverlayHud(
                         val tag = when {
                             space.spaceBattleActive -> "FLEET (${space.playerSpaceVehicles}) · BATTLE"
                             !space.floodDiscovered -> "FLEET (${space.playerSpaceVehicles}) · SCOUT"
-                            else -> "FLEET (${space.playerSpaceVehicles}) · ${space.floodHeldCount} HUNGER"
+                            else -> "FLEET (${space.playerSpaceVehicles}) · ${space.floodHeldCount} PARATELEVORE"
                         }
                         Text(
                             text = tag,

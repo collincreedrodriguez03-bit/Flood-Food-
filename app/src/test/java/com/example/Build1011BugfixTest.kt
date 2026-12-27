@@ -108,7 +108,7 @@ class Build1011BugfixTest {
             ?: File("app/src/main/java/com/example/ui/ReferenceScreens.kt")).readText()
         assertTrue(refScreens.contains("GLOBAL % (GLB)"))
         assertTrue(refScreens.contains("LOCAL % (LOC)"))
-        assertTrue(refScreens.contains("HUNGER MASS"))
+        assertTrue(refScreens.contains("PARATELEVORE MASS"))
         assertTrue(refScreens.contains("STAGE THIRD"))
     }
 

@@ -96,7 +96,7 @@ fun SettingsDialog(
                             color = UnscOliveBright,
                         )
                         Text(
-                            text = "Full-screen sensorLandscape · edge-to-edge",
+                            text = "PARATELEVORE · Full-screen sensorLandscape · edge-to-edge",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

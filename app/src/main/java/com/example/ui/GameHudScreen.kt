@@ -320,7 +320,7 @@ fun GameHudScreen(
             titleContent = {
                 Column(modifier = Modifier.padding(end = 6.dp)) {
                     Text(
-                        text = "Void Hunger",
+                        text = "PARATELEVORE",
                         fontSize = HudTokens.TEXT_SECONDARY_SIZE,
                         lineHeight = HudTokens.TEXT_SECONDARY_SIZE,
                         fontWeight = FontWeight.Bold,
@@ -431,7 +431,7 @@ fun GameHudScreen(
                                         snap.spaceState.actors.any { it.alive && it.faction == Faction.FLOOD && it.detectedByPlayer && !it.isPersistentShip } ->
                                             "Intercept incoming pods & defend city."
                                         onFloodHeldOrRingThreat ->
-                                            "Scout, defend fleet, and attack Hunger nests & bodies."
+                                            "Scout, defend fleet, and attack Paratelevore nests & bodies."
                                         snap.floodNests > 0 && snap.playerBuildings < 4 ->
                                             "Build base, claim colony & staff Mines."
                                         snap.floodNests > 0 && snap.unscArmyCount < 6 ->
@@ -439,8 +439,8 @@ fun GameHudScreen(
                                         snap.floodNests > 0 ->
                                             "Defend city & assault Nest."
                                         snap.totalGlobalFloodNests > 0 ->
-                                            "Switch to SPACE — intercept pods / assault The Hunger Ring."
-                                        else -> "Clear all Hunger bodies & nests."
+                                            "Switch to SPACE — intercept pods / assault The Feeding Ring."
+                                        else -> "Clear all Paratelevore bodies & nests."
                                     }
                                     Text(
                                         text = pacingObjective,
@@ -558,7 +558,7 @@ fun GameHudScreen(
                                 Icon(Icons.Filled.Public, contentDescription = "Jump to Passive Colony", tint = PassiveBlue)
                             }
                             IconButton(onClick = onJumpNest, modifier = Modifier.testTag("cmd_jump_nest")) {
-                                Icon(Icons.Filled.MyLocation, contentDescription = "Jump to Hunger Nest", tint = FloodToxic)
+                                Icon(Icons.Filled.MyLocation, contentDescription = "Jump to Paratelevore Nest", tint = FloodToxic)
                             }
                         }
                     }
@@ -989,7 +989,7 @@ fun GameHudScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("PAUSED · ${BuildInfo.uppercaseVersion}", style = MaterialTheme.typography.titleMedium, color = AlertAmber)
+                        Text("PARATELEVORE · PAUSED · ${BuildInfo.uppercaseVersion}", style = MaterialTheme.typography.titleMedium, color = AlertAmber)
                         Text(
                             "No idle wave timer runs while paused or playing.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1084,7 +1084,7 @@ fun GameHudScreen(
                     ) {
                         Text(if (isWin) "VICTORY" else "DEFEAT", style = MaterialTheme.typography.headlineSmall, color = accent)
                         Text(
-                            if (isWin) "LOCKED WIN: ALL Hunger bodies AND nests/locations destroyed."
+                            if (isWin) "LOCKED WIN: ALL Paratelevore bodies AND nests/locations destroyed."
                             else "PROPOSED LOSE: No HQ/location or rebuild path left.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1097,9 +1097,9 @@ fun GameHudScreen(
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            EndStatRow("Global Hunger Bodies", "${snap.totalGlobalFloodBodies}", if (snap.totalGlobalFloodBodies == 0) UnscOliveBright else FloodToxic)
-                            EndStatRow("Global Hunger Nests", "${snap.totalGlobalFloodNests}", if (snap.totalGlobalFloodNests == 0) UnscOliveBright else FloodToxic)
-                            EndStatRow("Hunger Stage", snap.effectiveFloodStage.label, AlertAmber)
+                            EndStatRow("Global Paratelevore Bodies", "${snap.totalGlobalFloodBodies}", if (snap.totalGlobalFloodBodies == 0) UnscOliveBright else FloodToxic)
+                            EndStatRow("Global Paratelevore Nests", "${snap.totalGlobalFloodNests}", if (snap.totalGlobalFloodNests == 0) UnscOliveBright else FloodToxic)
+                            EndStatRow("Paratelevore Stage", snap.effectiveFloodStage.label, AlertAmber)
                             EndStatRow("Waves (Event Only)", "${snap.wavesLaunched}", AlertAmber)
                             EndStatRow("Infested Conversions", "${snap.infestedEntities}", FloodToxic)
                         }
@@ -1221,15 +1221,15 @@ private fun InfestationHelpDialog(
                 }
                 if (snapshot.floodDiscovered) {
                     EndStatRow("Active Threat Stage", snapshot.effectiveFloodStage.label, AlertAmber)
-                    EndStatRow("Hunger Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
+                    EndStatRow("Paratelevore Mass (next wave)", "${snapshot.floodMass}/${snapshot.waveMassThreshold} (W${snapshot.wavesLaunched})", AlertAmber)
                     EndStatRow("Stage Third (Global %)", "${snapshot.infestationThird.label} (${snapshot.infestationThird.rangeLabel})", AlertAmber)
                 } else {
                     EndStatRow("Active Threat Stage", "Unscanned", MaterialTheme.colorScheme.onSurfaceVariant)
-                    EndStatRow("Hunger Mass (next wave)", "Masked (unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
+                    EndStatRow("Paratelevore Mass (next wave)", "Masked (unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
                     EndStatRow("Stage Third (Global %)", "? (Unscanned)", MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    text = "• Global % averages all 4 worlds.\n• Local % counts converted assets in the active sector only.\n• Hunger Mass grows ONLY from consumption & successful attacks — never from time.",
+                    text = "• Global % averages all 4 worlds.\n• Local % counts converted assets in the active sector only.\n• Paratelevore Mass grows ONLY from consumption & successful attacks — never from time.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

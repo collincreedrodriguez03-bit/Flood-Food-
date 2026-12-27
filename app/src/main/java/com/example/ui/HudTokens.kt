@@ -86,7 +86,7 @@ data class StatusDrawerState(
 }
 
 /**
- * BUILD 1.0.29 — Single authoritative token source for Void Hunger HUD foundation,
+ * BUILD 1.0.29 — Single authoritative token source for Paratelevore HUD foundation,
  * top bar, status drawer, and alerts. Later HUD redesign parts reuse these tokens.
  *
  * All breakpoints marked [PH] are playtest-tunable values.
@@ -168,7 +168,7 @@ object HudTokens {
     val DRAWER_MAX_HEIGHT_COMPACT: Dp = 260.dp
     val DRAWER_MAX_HEIGHT_EXPANDED: Dp = 400.dp
 
-    // --- Void Hunger pixel/teal + tactical slate palette (reuses Color.kt) ---
+    // --- Paratelevore pixel/teal + tactical slate palette (reuses Color.kt) ---
     val SurfaceBar: Color = HudScrimStrong
     val SurfaceDrawer: Color = Color(0xF50B1115)
     val SurfaceAlert: Color = Color(0xF20D1419)
