@@ -86,8 +86,17 @@ data class StatusDrawerState(
 }
 
 /**
- * BUILD 1.0.29 — Single authoritative token source for Paratelevore HUD foundation,
- * top bar, status drawer, and alerts. Later HUD redesign parts reuse these tokens.
+ * Pure row descriptor for the single Status drawer so every row has a stable unique key
+ * and duplicate metric rows are structurally impossible during scrolling or view switches.
+ */
+data class StatusDrawerRowSpec(
+    val key: String,
+    val label: String,
+)
+
+/**
+ * BUILD 1.0.28 (Part 1 Completion Fix) — Single authoritative token source for Paratelevore
+ * HUD foundation, top bar, status drawer, alerts, and Space panel/zoom exclusion.
  *
  * All breakpoints marked [PH] are playtest-tunable values.
  */
@@ -168,6 +177,12 @@ object HudTokens {
     val DRAWER_MAX_HEIGHT_COMPACT: Dp = 260.dp
     val DRAWER_MAX_HEIGHT_EXPANDED: Dp = 400.dp
 
+    // --- Space destination panel / zoom clearance constants [PH] ---
+    const val SPACE_COLLAPSED_BAR_RESERVE_DP = 56f
+    const val SPACE_DEST_PANEL_MAX_HEIGHT_DP = 228f
+    const val BOTTOM_DOCK_HEIGHT_DP = 58f
+    const val CONTEXTUAL_BAR_HEIGHT_DP = 54f
+
     // --- Paratelevore pixel/teal + tactical slate palette (reuses Color.kt) ---
     val SurfaceBar: Color = HudScrimStrong
     val SurfaceDrawer: Color = Color(0xF50B1115)
@@ -216,6 +231,23 @@ object HudTokens {
         TopBarMetric.CIV_SPAWN,
     )
 
+    /** Single canonical ordered row list for the Status drawer (strictly unique keys). */
+    fun drawerRowSpecs(inSpace: Boolean): List<StatusDrawerRowSpec> = listOf(
+        StatusDrawerRowSpec("supply", "Supply"),
+        StatusDrawerRowSpec("credits", "Credits [PH]"),
+        StatusDrawerRowSpec("power", "Power"),
+        StatusDrawerRowSpec("civilians", "Civilians (Galaxy)"),
+        StatusDrawerRowSpec("civ_spawn", "Civilian Spawn [PH]"),
+        StatusDrawerRowSpec("global_inf", "Global Infestation"),
+        StatusDrawerRowSpec("local_inf", "Local Infestation"),
+        StatusDrawerRowSpec("mass_wave", "Paratelevore Mass / Wave [PH]"),
+        StatusDrawerRowSpec(
+            key = if (inSpace) "force_fleet" else "force_army",
+            label = if (inSpace) "Fleet Ships" else "Army Units",
+        ),
+        StatusDrawerRowSpec("build_version", "Build Version"),
+    )
+
     fun topBarHeightFor(windowClass: HudWindowClass): Dp = when (windowClass) {
         HudWindowClass.COMPACT -> TOP_BAR_HEIGHT_COMPACT
         HudWindowClass.MEDIUM -> TOP_BAR_HEIGHT_MEDIUM
@@ -242,8 +274,32 @@ object HudTokens {
     /** Right-side zoom stack & Space planet bar hide while Status drawer is open to eliminate overlap. */
     fun shouldShowRightSideControls(isStatusDrawerOpen: Boolean): Boolean = !isStatusDrawerOpen
 
+    /** Space zoom controls hide while Status drawer OR expanded destination panel is open. */
+    fun shouldShowSpaceZoomStack(
+        isStatusDrawerOpen: Boolean,
+        isSpaceDestPanelOpen: Boolean,
+    ): Boolean = !isStatusDrawerOpen && !isSpaceDestPanelOpen
+
+    /** Vertical start offset for the Space zoom strip directly beneath the collapsed planet bar. */
+    fun spaceZoomClearanceTopDp(topBarClearanceDp: Float): Float =
+        topBarClearanceDp + SPACE_COLLAPSED_BAR_RESERVE_DP
+
+    /** Dynamic max height cap for the expanded Space destination panel so it clears top bar & bottom dock. */
+    fun spaceDestPanelMaxHeightDp(
+        usableHeightDp: Float,
+        topBarClearanceDp: Float,
+        hasSelection: Boolean,
+    ): Float {
+        val bottomReserve = BOTTOM_DOCK_HEIGHT_DP + if (hasSelection) CONTEXTUAL_BAR_HEIGHT_DP else 0f
+        val available = usableHeightDp - topBarClearanceDp - SPACE_COLLAPSED_BAR_RESERVE_DP - bottomReserve - 8f
+        return available.coerceIn(112f, SPACE_DEST_PANEL_MAX_HEIGHT_DP)
+    }
+
     /** Switching between Ground and Space always closes the Status drawer immediately. */
     fun isDrawerOpenAfterViewSwitch(): Boolean = false
+
+    /** Switching between Ground and Space always collapses the destination panel immediately. */
+    fun isDestPanelOpenAfterViewSwitch(): Boolean = false
 
     /** Top-bar Back closes an open Status drawer before delegating to GameViewModel.navigateBack(). */
     fun resolveBackAction(isStatusDrawerOpen: Boolean): HudBackAction =

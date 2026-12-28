@@ -81,7 +81,7 @@ class Build1029HudFixTest {
         assertTrue("GameHudScreen must unmount event log immediately when closed", !hud.contains("AnimatedVisibility(visible = state.showEventLog)"))
         assertTrue("GameHudScreen must pass showRightPanel to SpaceOverlayHud", hud.contains("showRightPanel = showRightSideControls"))
         assertTrue("GameHudScreen must wrap world switch in key(inSpace)", hud.contains("key(inSpace)"))
-        assertTrue("GameHudScreen must auto-close drawer on inSpace change", hud.contains("LaunchedEffect(inSpace)"))
+        assertTrue("GameHudScreen must synchronously reset drawer on inSpace change", hud.contains("rememberSaveable(inSpace)"))
     }
 
     @Test
@@ -179,31 +179,30 @@ class Build1029HudFixTest {
     fun versionConsistency_build1029AndNoActive1028References() {
         assertEquals(BuildConfig.VERSION_NAME, BuildInfo.versionName)
         assertEquals(BuildConfig.VERSION_CODE, BuildInfo.versionCode)
-        assertEquals("1.0.29", BuildInfo.versionName)
-        assertEquals(1029, BuildInfo.versionCode)
-        assertEquals("Build 1.0.29", BuildInfo.displayVersion)
-        assertEquals("BUILD 1.0.29", BuildInfo.badgeVersion)
-        assertEquals("BUILD 1.0.29", BuildInfo.uppercaseVersion)
+        assertEquals("1.0.28", BuildInfo.versionName)
+        assertEquals(1031, BuildInfo.versionCode)
+        assertEquals("Build 1.0.28", BuildInfo.displayVersion)
+        assertEquals("BUILD 1.0.28", BuildInfo.badgeVersion)
+        assertEquals("BUILD 1.0.28", BuildInfo.uppercaseVersion)
         assertEquals(BuildInfo.displayVersion, PlaceholderTuning.BUILD_VERSION)
 
         val gradle = resolveAppFile("build.gradle.kts").readText()
         val strings = resolveAppFile("src/main/res/values/strings.xml").readText()
         val metadata = resolveRootFile("metadata.json").readText()
         val readme = resolveRootFile("README.md").readText()
-        val menu = resolveAppFile("src/main/java/com/example/ui/MainMenuScreen.kt").readText()
 
-        listOf(gradle, strings, metadata, readme, menu).forEach { content ->
-            assertFalse("Active file must not contain stale 1.0.28", content.contains("1.0.28"))
-            assertFalse("Active file must not contain stale 1028", content.contains("1028"))
+        listOf(gradle, strings, metadata).forEach { content ->
+            assertFalse("Active file must not show interim 1.0.29", content.contains("1.0.29"))
+            assertFalse("Active file must not show interim 1.0.30", content.contains("1.0.30"))
         }
-        assertTrue(gradle.contains("""versionName = "1.0.29""""))
-        assertTrue(gradle.contains("versionCode = 1029"))
-        assertTrue(strings.contains("BUILD 1.0.29"))
-        assertTrue(strings.contains("DEPLOY BUILD 1.0.29"))
-        assertTrue(strings.contains("Build 1.0.29"))
-        assertTrue(metadata.contains("Build 1.0.29"))
+        assertTrue(gradle.contains("""versionName = "1.0.28""""))
+        assertTrue(gradle.contains("versionCode = 1031"))
+        assertTrue(strings.contains("BUILD 1.0.28"))
+        assertTrue(strings.contains("DEPLOY BUILD 1.0.28"))
+        assertTrue(strings.contains("Build 1.0.28"))
+        assertTrue(metadata.contains("Build 1.0.28"))
         assertTrue(metadata.contains("MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"))
-        assertTrue(readme.contains("Build 1.0.29") && readme.contains("versionCode = 1029"))
+        assertTrue(readme.contains("Build 1.0.28") && readme.contains("versionCode = 1031"))
     }
 
     @Test

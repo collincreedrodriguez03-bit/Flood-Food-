@@ -528,6 +528,7 @@ class GameViewModel : ViewModel() {
             it.copy(
                 viewLayer = next,
                 showBuildMenu = false,
+                showSpaceDestPanel = false,
                 buildGhost = null,
                 rallyBuildingId = null,
                 mode = InteractionMode.COMMAND,
@@ -1026,8 +1027,15 @@ class GameViewModel : ViewModel() {
     }
 
     fun travelOrLandAtLocation(locationId: String) {
-        if (isTransitioning || !isGameplayInputAllowed()) return
-        val loc = sim.strategicLocations.firstOrNull { it.id == locationId } ?: return
+        if (isTransitioning) {
+            showToast("TRANSIT IN PROGRESS")
+            return
+        }
+        if (!isGameplayInputAllowed()) return
+        val loc = sim.strategicLocations.firstOrNull { it.id == locationId } ?: run {
+            showToast("DESTINATION UNAVAILABLE")
+            return
+        }
         val isCurrent = loc.id == sim.activeLocationId
         val hasFleet = sim.playerSpaceVehicles > 0
         val fleetHere = sim.isFleetPresentAt(locationId)
@@ -1035,8 +1043,17 @@ class GameViewModel : ViewModel() {
         // Bug 27: NO teleport travel! If fleet is elsewhere, order ships to physically fly there first.
         if (!isCurrent && !fleetHere) {
             if (hasFleet) {
-                sim.orderFleetToLocation(locationId)
-                showToast("FLEET EN ROUTE TO ${loc.name.uppercase()} — WAIT FOR ARRIVAL")
+                val ordered = sim.orderFleetToLocation(locationId)
+                if (ordered) {
+                    showToast("FLEET EN ROUTE TO ${loc.name.uppercase()} — WAIT FOR ARRIVAL")
+                } else {
+                    val lockedReason = sim.lockedConvoyReasonForSelected()
+                        ?: sim.spaceActors.firstOrNull {
+                            it.alive && it.faction == Faction.UNSC && it.isConvoyDelivery
+                        }?.let { "CONVOY LOCKED — WAIT FOR DELIVERY" }
+                        ?: "NO FREE FLEET AVAILABLE TO TRAVEL"
+                    showToast(lockedReason)
+                }
                 syncSnapshot()
             } else {
                 showToast("NO FLEET — ORBITAL DOCK REQUIRED [PH]")
@@ -1045,12 +1062,21 @@ class GameViewModel : ViewModel() {
         }
 
         val cargo = if (fleetHere || hasFleet) sim.actualFleetCargoSummaryAt(locationId) else null
+        val title = if (isCurrent) "LANDING: ${loc.name.uppercase()}" else "TRANSIT TO ${loc.name.uppercase()}"
+        val sub = cargo ?: "Inspecting sector (2s orbital transition)"
         isTransitioning = true
         stopSimLoop()
+        // Immediately close destination panel and mount transition overlay on tap frame.
+        _uiState.update {
+            it.copy(
+                showSpaceDestPanel = false,
+                transitionAlpha = 0.05f,
+                transitionTitle = title,
+                transitionSubtitle = sub,
+            )
+        }
         viewModelScope.launch {
             try {
-                val title = if (isCurrent) "LANDING: ${loc.name.uppercase()}" else "TRANSIT TO ${loc.name.uppercase()}"
-                val sub = cargo ?: "Inspecting sector (2s orbital transition)"
                 // 2-second fade out -> switch -> fade in (LOCKED rule)
                 val halfMs = 1000L
                 val steps = 20

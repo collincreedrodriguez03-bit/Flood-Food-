@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Pure Kotlin headless RTS simulation for Paratelevore (Build 1.0.29).
+ * Pure Kotlin headless RTS simulation for Paratelevore (Build 1.0.28 — Part 1 Completion Fix).
  *
  * Preserves ALL locked/corrected rules:
  * 1. Starting Flood Mass is 0.

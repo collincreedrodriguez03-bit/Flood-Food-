@@ -594,7 +594,9 @@ fun SpaceMapCanvas(
                 drawRect(barCol, Offset(pos.x - bw * 0.5f, pos.y - 34f), Size(bw * hpRatio, 4.5f))
             }
 
-            if (actor.controlGroup != null && actor.faction == Faction.UNSC) {
+            if (actor.controlGroup != null && actor.faction == Faction.UNSC &&
+                (actor.selected || spaceZoom >= SpaceControlsMath.SPACE_LABEL_CLOSE_MIN_ZOOM)
+            ) {
                 val gTag = textMeasurer.measure(
                     text = "G${actor.controlGroup}",
                     style = TextStyle(color = Color(0xFFE6F4A8), fontSize = 8.sp, fontWeight = FontWeight.Bold),
@@ -626,6 +628,7 @@ fun SpaceMapCanvas(
                         height = sm.size.height + 2f,
                         colorHex = if (actor.selected) 0xFFE6F4A8L else 0xFFD5E4E8L,
                         dedupKey = "ship:${actor.id}",
+                        isSelected = actor.selected,
                     ),
                 )
             }
@@ -654,13 +657,12 @@ fun SpaceMapCanvas(
                 text = c.text,
                 style = TextStyle(color = Color(c.colorHex), fontSize = fontSize, fontWeight = weight),
             )
-            if (c.kind == SpaceLabelKind.SELECTED_FLEET || c.kind == SpaceLabelKind.SHIP_NAME_CARGO) {
-                drawRect(
-                    color = Color(0xB8080D10),
-                    topLeft = Offset(placed.left, placed.top),
-                    size = Size(placed.width, placed.height),
-                )
-            }
+            val bgAlpha = if (c.kind == SpaceLabelKind.PLANET_NAME || c.kind == SpaceLabelKind.FLEET_COUNT) 0xA8060B0EL else 0xC8080D10L
+            drawRect(
+                color = Color(bgAlpha),
+                topLeft = Offset(placed.left, placed.top),
+                size = Size(placed.width, placed.height),
+            )
             drawText(
                 textLayoutResult = measured,
                 topLeft = Offset(placed.left + (placed.width - measured.size.width) * 0.5f, placed.top + 1f),

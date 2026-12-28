@@ -55,8 +55,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,7 +97,7 @@ internal fun Modifier.blockHudPassThrough(): Modifier = this.pointerInput(Unit) 
 }
 
 /**
- * BUILD 1.0.29 — Single-row responsive top bar built strictly from [HudTokens].
+ * BUILD 1.0.28 (Part 1 Completion Fix) — Single-row responsive top bar built strictly from [HudTokens].
  * - Always visible above all non-modal HUD layers (zIndex set by caller).
  * - Background touch blocker sits as a SIBLING behind buttons, never wrapping them.
  * - Metrics row is clipped so labels/clickables can never spill onto right-side buttons.
@@ -550,6 +552,7 @@ fun HudStatusDrawer(
             .padding(top = topBarClearance, end = HudTokens.SPACE_SM)
             .width(drawerWidth)
             .heightIn(max = maxDrawerHeight)
+            .clip(shape)
             .testTag("hud_status_drawer"),
     ) {
         // Sibling background touch-blocker prevents map pan/tap leak without wrapping drawer buttons.
@@ -603,10 +606,12 @@ fun HudStatusDrawer(
                 HorizontalDivider(thickness = 1.dp, color = HudTokens.BorderDefault)
                 Spacer(modifier = Modifier.height(HudTokens.SPACE_XS))
 
-                // Scrollable exact metrics body
+                // Clipped scrollable exact-metrics body: rows never bleed over header or duplicate on scroll.
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .clipToBounds()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(HudTokens.SPACE_XS),
                 ) {
@@ -618,78 +623,84 @@ fun HudStatusDrawer(
                         else -> HudTokens.TextInfestationCritical
                     }
 
-                    HudDrawerRow(
-                        icon = Icons.Filled.Inventory2,
-                        label = "Supply",
-                        value = HudTokens.formatCompactCount(snap.supply, useCompact = false),
-                        valueColor = HudTokens.TextSupply,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.AttachMoney,
-                        label = "Credits [PH]",
-                        value = HudTokens.formatCompactCount(snap.credits, useCompact = false),
-                        valueColor = HudTokens.TextCredits,
-                    )
-                    HudDrawerRow(
-                        icon = if (powerOk) Icons.Filled.Bolt else Icons.Filled.Warning,
-                        label = "Power (${snap.activeSectorName})",
-                        value = "${HudTokens.formatCompactCount(snap.powerUsed, false)} / ${HudTokens.formatCompactCount(snap.powerProduced, false)}" + if (powerOk) "" else " OVER",
-                        valueColor = if (powerOk) HudTokens.TextPowerOk else HudTokens.TextPowerAlert,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.Groups,
-                        label = "Civilians (Galaxy)",
-                        value = "${HudTokens.formatCompactCount(snap.unscCivilians, false)} / ${HudTokens.formatCompactCount(snap.civilianCap, false)}",
-                        detail = "${snap.unscIdleCivilians} idle · ${snap.unscAssignedCivilians} working",
-                        valueColor = HudTokens.TextInfestationSafe,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.Schedule,
-                        label = "Civilian Spawn [PH]",
-                        value = "Every ${snap.civSpawnIntervalSec.toInt()}s",
-                        valueColor = HudTokens.TextPowerOk,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.BugReport,
-                        label = "Global Infestation",
-                        value = if (snap.floodDiscovered) "${snap.globalInfestationPercent}% · ${snap.effectiveFloodStage.label}" else "Unscanned (?%)",
-                        valueColor = infColor,
-                        onClick = onOpenInfestationHelp,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.Public,
-                        label = "Local (${snap.activeSectorName})",
-                        value = "${snap.infestationPercent}%",
-                        valueColor = if (snap.infestationPercent > 0) HudTokens.TextLocalThreat else HudTokens.TextInfestationSafe,
-                        onClick = onOpenInfestationHelp,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.Waves,
-                        label = "Paratelevore Mass / Wave [PH]",
-                        value = if (snap.floodDiscovered) {
-                            "${HudTokens.formatCompactCount(snap.floodMass, false)} / ${HudTokens.formatCompactCount(snap.waveMassThreshold, false)} · W${snap.wavesLaunched}"
-                        } else {
-                            "Unscanned"
-                        },
-                        detail = if (snap.floodDiscovered) "Event-only waves (no idle timer)" else null,
-                        valueColor = if (snap.floodDiscovered) HudTokens.TextSupply else HudTokens.TextSecondary,
-                        onClick = onOpenInfestationHelp,
-                    )
-                    HudDrawerRow(
-                        icon = if (inSpace) Icons.Filled.RocketLaunch else Icons.Filled.MilitaryTech,
-                        label = if (inSpace) "Fleet Ships" else "Army Units",
-                        value = HudTokens.formatCompactCount(
-                            if (inSpace) snap.spaceState.playerSpaceVehicles else snap.unscArmyCount,
-                            useCompact = false,
-                        ),
-                        valueColor = HudTokens.TextInfestationSafe,
-                    )
-                    HudDrawerRow(
-                        icon = Icons.Filled.Info,
-                        label = "Build Version",
-                        value = BuildInfo.displayVersion,
-                        valueColor = HudTokens.BorderAccentTeal,
-                    )
+                    HudTokens.drawerRowSpecs(inSpace).forEach { rowSpec ->
+                        key(rowSpec.key) {
+                            when (rowSpec.key) {
+                                "supply" -> HudDrawerRow(
+                                    icon = Icons.Filled.Inventory2,
+                                    label = rowSpec.label,
+                                    value = HudTokens.formatCompactCount(snap.supply, useCompact = false),
+                                    valueColor = HudTokens.TextSupply,
+                                )
+                                "credits" -> HudDrawerRow(
+                                    icon = Icons.Filled.AttachMoney,
+                                    label = rowSpec.label,
+                                    value = HudTokens.formatCompactCount(snap.credits, useCompact = false),
+                                    valueColor = HudTokens.TextCredits,
+                                )
+                                "power" -> HudDrawerRow(
+                                    icon = if (powerOk) Icons.Filled.Bolt else Icons.Filled.Warning,
+                                    label = "Power (${snap.activeSectorName})",
+                                    value = "${HudTokens.formatCompactCount(snap.powerUsed, false)} / ${HudTokens.formatCompactCount(snap.powerProduced, false)}" + if (powerOk) "" else " OVER",
+                                    valueColor = if (powerOk) HudTokens.TextPowerOk else HudTokens.TextPowerAlert,
+                                )
+                                "civilians" -> HudDrawerRow(
+                                    icon = Icons.Filled.Groups,
+                                    label = rowSpec.label,
+                                    value = "${HudTokens.formatCompactCount(snap.unscCivilians, false)} / ${HudTokens.formatCompactCount(snap.civilianCap, false)}",
+                                    detail = "${snap.unscIdleCivilians} idle · ${snap.unscAssignedCivilians} working",
+                                    valueColor = HudTokens.TextInfestationSafe,
+                                )
+                                "civ_spawn" -> HudDrawerRow(
+                                    icon = Icons.Filled.Schedule,
+                                    label = rowSpec.label,
+                                    value = "Every ${snap.civSpawnIntervalSec.toInt()}s",
+                                    valueColor = HudTokens.TextPowerOk,
+                                )
+                                "global_inf" -> HudDrawerRow(
+                                    icon = Icons.Filled.BugReport,
+                                    label = rowSpec.label,
+                                    value = if (snap.floodDiscovered) "${snap.globalInfestationPercent}% · ${snap.effectiveFloodStage.label}" else "Unscanned (?%)",
+                                    valueColor = infColor,
+                                    onClick = onOpenInfestationHelp,
+                                )
+                                "local_inf" -> HudDrawerRow(
+                                    icon = Icons.Filled.Public,
+                                    label = "Local (${snap.activeSectorName})",
+                                    value = "${snap.infestationPercent}%",
+                                    valueColor = if (snap.infestationPercent > 0) HudTokens.TextLocalThreat else HudTokens.TextInfestationSafe,
+                                    onClick = onOpenInfestationHelp,
+                                )
+                                "mass_wave" -> HudDrawerRow(
+                                    icon = Icons.Filled.Waves,
+                                    label = rowSpec.label,
+                                    value = if (snap.floodDiscovered) {
+                                        "${HudTokens.formatCompactCount(snap.floodMass, false)} / ${HudTokens.formatCompactCount(snap.waveMassThreshold, false)} · W${snap.wavesLaunched}"
+                                    } else {
+                                        "Unscanned"
+                                    },
+                                    detail = if (snap.floodDiscovered) "Event-only waves (no idle timer)" else null,
+                                    valueColor = if (snap.floodDiscovered) HudTokens.TextSupply else HudTokens.TextSecondary,
+                                    onClick = onOpenInfestationHelp,
+                                )
+                                "force_fleet", "force_army" -> HudDrawerRow(
+                                    icon = if (inSpace) Icons.Filled.RocketLaunch else Icons.Filled.MilitaryTech,
+                                    label = rowSpec.label,
+                                    value = HudTokens.formatCompactCount(
+                                        if (inSpace) snap.spaceState.playerSpaceVehicles else snap.unscArmyCount,
+                                        useCompact = false,
+                                    ),
+                                    valueColor = HudTokens.TextInfestationSafe,
+                                )
+                                "build_version" -> HudDrawerRow(
+                                    icon = Icons.Filled.Info,
+                                    label = rowSpec.label,
+                                    value = BuildInfo.displayVersion,
+                                    valueColor = HudTokens.BorderAccentTeal,
+                                )
+                            }
+                        }
+                    }
 
                     // Quick actions tucked here when hidden from compact top bar (no competing menus)
                     if (!plan.showLogInBar || !plan.showSettingsInBar || !plan.showBackInBar) {

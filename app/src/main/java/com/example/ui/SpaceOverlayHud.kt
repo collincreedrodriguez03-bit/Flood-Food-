@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -123,6 +124,8 @@ fun SpaceOverlayHud(
     showEventLog: Boolean = false,
     showRightPanel: Boolean = true,
     topBarClearance: Dp = HudTokens.topBarClearance(HudWindowClass.COMPACT),
+    usableHeightDp: Float = 412f,
+    hasSelection: Boolean = false,
     onToggleInfoCard: () -> Unit = {},
     onToggleDestPanel: () -> Unit = {},
     onCloseDestPanel: () -> Unit = {},
@@ -352,15 +355,21 @@ fun SpaceOverlayHud(
             }
 
             if (showDestPanel && selected != null) {
+                val dynamicMaxPanelH = HudTokens.spaceDestPanelMaxHeightDp(
+                    usableHeightDp = usableHeightDp,
+                    topBarClearanceDp = topBarClearance.value,
+                    hasSelection = hasSelection,
+                ).dp
                 Surface(
                     color = HudScrimStrong,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier
-                            .widthIn(min = 215.dp, max = 265.dp)
-                            .heightIn(max = 228.dp)
-                            .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
-                            .testTag("space_selected_card"),
-                    ) {
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .widthIn(min = 215.dp, max = 265.dp)
+                        .heightIn(max = 228.dp)
+                        .heightIn(max = dynamicMaxPanelH)
+                        .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
+                        .testTag("space_selected_card"),
+                ) {
                         Column(
                             modifier = Modifier
                                 .verticalScroll(rememberScrollState())
@@ -412,6 +421,7 @@ fun SpaceOverlayHud(
                                 Button(
                                     onClick = { onTravelOrLand(selected.id) },
                                     enabled = isCurrent || space.canControlSpace,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = when {
                                             isCurrent -> UnscOliveBright
@@ -428,15 +438,31 @@ fun SpaceOverlayHud(
                                         space.canControlSpace -> "SEND FLEET"
                                         else -> "NO FLEET"
                                     }
-                                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                                    Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
                                     onClick = onStartSetRally,
                                     enabled = space.canControlSpace,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier.height(48.dp).testTag("space_rally_button"),
                                 ) {
                                     Icon(Icons.Filled.Flag, contentDescription = "Set orbit rally")
                                 }
+                            }
+                            if (!isCurrent && !space.canControlSpace) {
+                                Text(
+                                    text = "Cannot travel: no free fleet available.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AlertAmber,
+                                    modifier = Modifier.testTag("space_travel_reason_text"),
+                                )
+                            } else if (!isCurrent && !fleetAtSelected && space.canControlSpace) {
+                                Text(
+                                    text = "Orders fleet to fly here first (no teleport).",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("space_travel_reason_text"),
+                                )
                             }
                             if (space.canControlSpace && selected.floodDiscovered && (selected.floodBodies > 0 || selected.floodNests > 0)) {
                                 val strikeCd = kotlin.math.ceil(space.fleetStrikeCooldownSec).toInt().coerceAtLeast(0)

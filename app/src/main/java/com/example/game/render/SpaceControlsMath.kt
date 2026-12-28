@@ -21,8 +21,8 @@ object SpaceControlsMath {
     const val SPACE_ZOOM_IN_FACTOR = 1.25f    // [PH] side + button zoom step
     const val SPACE_ZOOM_OUT_FACTOR = 0.80f   // [PH] side - button zoom step
 
-    const val SPACE_LABEL_FAR_MAX_ZOOM = 0.90f   // [PH] <= 0.90x: planet names + fleet count only
-    const val SPACE_LABEL_CLOSE_MIN_ZOOM = 1.35f // [PH] >= 1.35x: ship name + cargo count, planet if space allows
+    const val SPACE_LABEL_FAR_MAX_ZOOM = 1.05f   // [PH] <= 1.05x (incl. default 1.00x): planet names + fleet count + route ETA only
+    const val SPACE_LABEL_CLOSE_MIN_ZOOM = 1.35f // [PH] >= 1.35x: ship name + cargo count, planet if space allows; hide redundant fleet count
 
     const val TAP_MAX_MOVE_DP = 10f           // [PH] drag past 10dp cancels tap/order
     const val SHIP_HIT_DIAMETER_DP = 48f      // Required minimum invisible tap target diameter
@@ -182,10 +182,10 @@ object SpaceControlsMath {
 
     /**
      * Deterministic label placement solver:
-     * - Priority at normal zoom: SELECTED_FLEET > PLANET_NAME > FLEET_COUNT > SHIP_NAME_CARGO.
-     * - Far zoom (<= [SPACE_LABEL_FAR_MAX_ZOOM]): planet names + fleet count (+ selected fleet ETA) only; hide ship names/cargo.
-     * - Close zoom (>= [SPACE_LABEL_CLOSE_MIN_ZOOM]): ship name + cargo count placed ahead of planet name; planet name shown only if space allows.
-     * - Deduplicates identical [SpaceLabelCandidate.dedupKey].
+     * - Far zoom (<= [SPACE_LABEL_FAR_MAX_ZOOM] [PH]): planet names + fleet count (+ selected route ETA) only; hide ship names/cargo.
+     * - Mid zoom (between far & close [PH]): planet names + fleet count + SELECTED ship name/cargo only.
+     * - Close zoom (>= [SPACE_LABEL_CLOSE_MIN_ZOOM] [PH]): ship name + cargo count placed ahead of planet name; suppress redundant fleet count.
+     * - Deduplicates identical [SpaceLabelCandidate.dedupKey] and identical (kind, text).
      * - Overlap handling: tries staggered offsets first, then hides the lower-priority label. Never shrinks unreadable text.
      */
     fun layoutSpaceLabels(
@@ -193,7 +193,7 @@ object SpaceControlsMath {
         canvasWidth: Float,
         canvasHeight: Float,
         candidates: List<SpaceLabelCandidate>,
-        paddingPx: Float = 4f,
+        paddingPx: Float = 8f,
     ): List<PlacedSpaceLabel> {
         val safeZoom = clampZoom(zoom)
         val isFar = safeZoom <= SPACE_LABEL_FAR_MAX_ZOOM
@@ -202,6 +202,8 @@ object SpaceControlsMath {
         val filtered = candidates.filter { c ->
             when {
                 isFar && c.kind == SpaceLabelKind.SHIP_NAME_CARGO -> false
+                !isFar && !isClose && c.kind == SpaceLabelKind.SHIP_NAME_CARGO && !c.isSelected -> false
+                isClose && c.kind == SpaceLabelKind.FLEET_COUNT -> false
                 else -> true
             }
         }
@@ -211,9 +213,9 @@ object SpaceControlsMath {
                 if (isClose) {
                     when (c.kind) {
                         SpaceLabelKind.SELECTED_FLEET -> 0
-                        SpaceLabelKind.SHIP_NAME_CARGO -> 1
-                        SpaceLabelKind.PLANET_NAME -> 2
-                        SpaceLabelKind.FLEET_COUNT -> 3
+                        SpaceLabelKind.SHIP_NAME_CARGO -> if (c.isSelected) 1 else 2
+                        SpaceLabelKind.PLANET_NAME -> 3
+                        SpaceLabelKind.FLEET_COUNT -> 4
                     }
                 } else {
                     when (c.kind) {
@@ -227,19 +229,22 @@ object SpaceControlsMath {
         )
 
         val seenKeys = HashSet<String>()
+        val seenKindText = HashSet<String>()
         val placed = ArrayList<PlacedSpaceLabel>(ordered.size)
         val placedRects = ArrayList<LabelRect>(ordered.size)
 
         for (c in ordered) {
             val key = c.dedupKey.trim()
             if (key.isNotEmpty() && !seenKeys.add(key)) continue
+            val textKey = "${c.kind.name}:${c.text.trim()}"
+            if (c.kind == SpaceLabelKind.PLANET_NAME && !seenKindText.add(textKey)) continue
             if (c.width <= 0f || c.height <= 0f) continue
 
             val halfW = c.width * 0.5f
             val baseLeft = c.anchorX - halfW
             val baseTop = c.anchorY
-            val stepY = c.height + 6f
-            val stepX = max(24f, c.width * 0.35f)
+            val stepY = c.height + paddingPx + 4f
+            val stepX = max(24f, c.width * 0.5f + paddingPx + 4f)
 
             val offsets = listOf(
                 0f to 0f,
@@ -307,6 +312,7 @@ data class SpaceLabelCandidate(
     val colorHex: Long,
     val subColorHex: Long = 0xFF9BB0B8L,
     val dedupKey: String = "${kind.name}:$text:${subText.orEmpty()}",
+    val isSelected: Boolean = false,
 )
 
 data class PlacedSpaceLabel(

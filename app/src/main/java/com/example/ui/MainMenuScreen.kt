@@ -2,7 +2,6 @@ package com.example.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -52,13 +51,12 @@ import com.example.ui.theme.MenuTextWhite
 import com.example.ui.theme.SilkscreenFamily
 
 /**
- * Static Main Menu — Build 1.0.29 (Paratelevore title rename)
- * Reuses the existing 16:9 pixel-art background (`bg_void_hunger_menu.png`) with crisp
- * aspect-ratio lock, live `PARATELEVORE` title and tagline overlays replacing the baked
- * legacy logo/tagline text, dynamic live version badge (`BuildInfo.displayVersion`),
- * and unchanged pixel-aligned hitboxes for all 5 buttons:
+ * Static Main Menu — Build 1.0.30 (Menu title overlay fix)
+ * Renders the repaired 16:9 pixel-art background (`bg_paratelevore_menu.jpg`) with unclipped
+ * orbital ring and zero baked legacy text. Live `PARATELEVORE` title, tagline, and version
+ * label sit transparently over the artwork with unchanged button hitboxes:
  * CONTINUE / NEW GAME / HOW TO PLAY / UNIT INDEX / SETTINGS.
- * Zero animation, zero moving ships, zero battle scene.
+ * Zero animation, zero moving ships, zero special effects.
  */
 @Composable
 fun MainMenuScreen(
@@ -81,7 +79,7 @@ fun MainMenuScreen(
             .background(MenuSpaceDeep),
         contentAlignment = Alignment.Center,
     ) {
-        // Exact 16:9 frame matching the existing 1600x900 background asset
+        // Exact 16:9 frame matching the repaired background asset
         val targetAspect = 16f / 9f
         val containerAspect = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
         val frameW: Dp
@@ -100,20 +98,19 @@ fun MainMenuScreen(
                 .height(frameH),
         ) {
             Image(
-                bitmap = ImageBitmap.imageResource(id = R.drawable.bg_void_hunger_menu),
+                bitmap = ImageBitmap.imageResource(id = R.drawable.bg_paratelevore_menu),
                 contentDescription = "Paratelevore — Protect the food. Starve the Paratelevore. Static orbital ring, desert planet, and starfield main menu.",
                 contentScale = ContentScale.FillBounds,
                 filterQuality = FilterQuality.None,
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Live title overlay replacing baked legacy logo text (zero art regeneration / zero hitbox shift)
+            // Transparent PARATELEVORE title directly over the clean starry sky (exact style, no black box)
             Box(
                 modifier = Modifier
-                    .offset(x = frameW * 0.24f, y = frameH * 0.032f)
+                    .offset(x = frameW * 0.24f, y = frameH * 0.055f)
                     .width(frameW * 0.52f)
-                    .height(frameH * 0.215f)
-                    .background(MenuSpaceDeep)
+                    .height(frameH * 0.19f)
                     .testTag("menu_title_logo"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -144,16 +141,8 @@ fun MainMenuScreen(
                     )
                 }
             }
-            // Small cover patch for trailing tendrils right of CONTINUE button (well clear of hitboxes)
-            Box(
-                modifier = Modifier
-                    .offset(x = frameW * 0.629f, y = frameH * 0.238f)
-                    .width(frameW * 0.075f)
-                    .height(frameH * 0.062f)
-                    .background(MenuSpaceDeep),
-            )
 
-            // Pixel-measured normalized button hitboxes on the 2048x1152 target:
+            // Pixel-measured normalized button hitboxes on the 16:9 menu background:
             // X span: 0.374..0.625 (width 0.251)
             // Y spans: CONTINUE 0.283..0.365, NEW GAME 0.388..0.468,
             //          HOW TO PLAY 0.494..0.575, UNIT INDEX 0.601..0.680, SETTINGS 0.705..0.787
@@ -223,11 +212,10 @@ fun MainMenuScreen(
                 onClick = onSettingsClick,
             )
 
-            // Dynamic version label aligned inside the cleaned bottom-left corner bracket (never baked into PNG)
+            // Dynamic version label sitting transparently inside the cleaned bottom-left corner bracket
             Box(
                 modifier = Modifier
                     .offset(x = frameW * 0.022f, y = frameH * 0.935f)
-                    .background(MenuSpaceDeep)
                     .padding(horizontal = 4.dp, vertical = 1.dp)
                     .testTag("menu_version_label"),
             ) {
@@ -242,46 +230,39 @@ fun MainMenuScreen(
                     softWrap = false,
                 )
             }
-            // Dynamic tagline overlay replacing baked legacy bottom-right tagline
-            Box(
+
+            // Full tagline sitting transparently at bottom-right with no fixed-width clip box
+            Row(
                 modifier = Modifier
-                    .offset(x = frameW * 0.70f, y = frameH * 0.922f)
-                    .width(frameW * 0.29f)
-                    .height(frameH * 0.062f)
-                    .background(MenuSpaceDeep.copy(alpha = 0.96f))
-                    .border(1.dp, MenuTealBright.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 10.dp)
                     .testTag("menu_tagline_label"),
-                contentAlignment = Alignment.CenterEnd,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = MenuTealBright,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.menu_tagline_prefix),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MenuTextWhite,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    Text(
-                        text = stringResource(R.string.menu_tagline_accent),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = MenuTealBright,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = MenuTealBright,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = stringResource(R.string.menu_tagline_prefix),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MenuTextWhite,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = stringResource(R.string.menu_tagline_accent),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = MenuTealBright,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }

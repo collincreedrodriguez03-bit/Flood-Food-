@@ -168,10 +168,10 @@ class Build1029ParatelevoreRenameTest {
         }
 
         // Single-source version check
-        assertEquals("1.0.29", BuildInfo.versionName)
-        assertEquals(1029, BuildInfo.versionCode)
-        assertEquals("Build 1.0.29", PlaceholderTuning.BUILD_VERSION)
-        assertEquals("Build 1.0.29", BuildInfo.displayVersion)
-        assertEquals("BUILD 1.0.29", BuildInfo.uppercaseVersion)
+        assertEquals("1.0.28", BuildInfo.versionName)
+        assertEquals(1031, BuildInfo.versionCode)
+        assertEquals("Build 1.0.28", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("Build 1.0.28", BuildInfo.displayVersion)
+        assertEquals("BUILD 1.0.28", BuildInfo.uppercaseVersion)
     }
 }

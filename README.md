@@ -1,6 +1,12 @@
 # Paratelevore
 
-**Current Version:** `Build 1.0.29` (`versionName = "1.0.29"`, `versionCode = 1029`)
+**Current Version:** `Build 1.0.28` (`versionName = "1.0.28"`, `versionCode = 1031` — monotonic install code)
+
+> **Version History Note:** 1.0.28 Part 1 originally shipped with HUD faults; interim 1.0.29/1.0.30 fix builds corrected errors; completion build returns display to 1.0.28 with monotonic versionCode. History preserved, not erased.
+>
+> - Previous display versions: `1.0.28` (original Part 1) → `1.0.29` (HUD fixes + Paratelevore rename) → `1.0.30` (menu title overlay fix, `versionCode = 1030`).
+> - Completion build display version: `Build 1.0.28` (`versionName = "1.0.28"`).
+> - Android `versionCode`: `1031` (`1030 + 1`) so device installs always upgrade monotonically without going backwards.
 
 Paratelevore is a private fan prototype 2D flat top-down pixel RTS survival game built with **original pixel art** and a **$0 budget**.
 
@@ -74,7 +80,7 @@ adb logcat -s FloodFoodCrashGuard AndroidRuntime FATAL
 adb logcat -d -s FloodFoodCrashGuard AndroidRuntime FATAL *:E > paratelevore_logcat.txt
 ```
 
-Include: Build version (`Build 1.0.29`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `paratelevore_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
+Include: Build version (`Build 1.0.28`, `versionCode = 1031`), steps before issue (Orbital / Embark / Orbit / Land / Travel / Build / Demolish / Staff / Save / Continue), and `paratelevore_logcat.txt` (or Android Studio **Logcat** filtered to `FloodFoodCrashGuard`).
 
 ## GitHub Workflow
 
@@ -83,6 +89,6 @@ Include: Build version (`Build 1.0.29`), steps before issue (Orbital / Embark / 
 3. Run `./gradlew :app:assembleDebug` and `./gradlew :app:testDebugUnitTest` before committing.
 4. Commit with a clear build + bug ID message, e.g.:
    ```text
-   Build 1.0.29 — Visible title rename to PARATELEVORE, The Paratelevore, The Feeding Ring, and old-save name migration
+   Build 1.0.28 (versionCode 1031) — Mobile HUD Part 1 completion fix: clean transitions, clipped drawer rows, panel/zoom exclusion, TRAVEL tap feedback, Space label hierarchy
    ```
 5. Push the branch, open a PR with the changed-files table and recording gate checklist, and verify on-device / emulator recording before marking bugs resolved.

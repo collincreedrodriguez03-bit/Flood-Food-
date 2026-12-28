@@ -360,9 +360,9 @@ class Build1027SpaceControlsTest {
 
     @Test
     fun safetyRegression_pauseBlocksAllNewSpaceGestures_andVersionIs1029() {
-        assertEquals("1.0.29", BuildInfo.versionName)
-        assertEquals(1029, BuildInfo.versionCode)
-        assertEquals("Build 1.0.29", PlaceholderTuning.BUILD_VERSION)
+        assertEquals("1.0.28", BuildInfo.versionName)
+        assertEquals(1031, BuildInfo.versionCode)
+        assertEquals("Build 1.0.28", PlaceholderTuning.BUILD_VERSION)
 
         val vm = GameViewModel()
         vm.startSlice1()

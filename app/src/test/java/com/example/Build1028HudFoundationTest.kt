@@ -208,11 +208,11 @@ class Build1028HudFoundationTest {
 
     @Test
     fun versionAndSourceStructure_build1029AndNoStale1027ActiveLabels() {
-        assertEquals("1.0.29", BuildInfo.versionName)
-        assertEquals(1029, BuildInfo.versionCode)
-        assertEquals("Build 1.0.29", BuildInfo.displayVersion)
-        assertEquals("BUILD 1.0.29", BuildInfo.badgeVersion)
-        assertEquals("BUILD 1.0.29", BuildInfo.uppercaseVersion)
+        assertEquals("1.0.28", BuildInfo.versionName)
+        assertEquals(1031, BuildInfo.versionCode)
+        assertEquals("Build 1.0.28", BuildInfo.displayVersion)
+        assertEquals("BUILD 1.0.28", BuildInfo.badgeVersion)
+        assertEquals("BUILD 1.0.28", BuildInfo.uppercaseVersion)
         assertEquals(BuildInfo.displayVersion, PlaceholderTuning.BUILD_VERSION)
 
         val rootDir = File("..").takeIf { File(it, "README.md").exists() } ?: File(".")

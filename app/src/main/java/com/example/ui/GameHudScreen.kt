@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -211,17 +210,12 @@ fun GameHudScreen(
     val activeMode = if (inSpace) state.spaceMode else state.mode
     val hasUnitOrShipSelection = if (inSpace) snap.spaceState.selectedSpaceCount > 0 else snap.selectedMovableCount > 0
     var showInfestationHelp by remember { mutableStateOf(false) }
-    var isStatusDrawerOpen by rememberSaveable { mutableStateOf(false) }
+    var isStatusDrawerOpen by rememberSaveable(inSpace) { mutableStateOf(false) }
     var dismissedToastTick by remember { mutableIntStateOf(-1) }
     val layoutDirection = LocalLayoutDirection.current
     val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
 
-    // Build 1.0.29: switching between Ground and Space always closes the Status drawer immediately.
-    LaunchedEffect(inSpace) {
-        if (isStatusDrawerOpen) {
-            isStatusDrawerOpen = HudTokens.isDrawerOpenAfterViewSwitch()
-        }
-    }
+    // Synchronous key(inSpace) resets drawer immediately on Ground <-> Space switch (zero ghost frame).
     val handleToggleSpaceView: () -> Unit = {
         isStatusDrawerOpen = HudTokens.isDrawerOpenAfterViewSwitch()
         onToggleSpaceView()
@@ -233,6 +227,7 @@ fun GameHudScreen(
         }
     }
     val showRightSideControls = HudTokens.shouldShowRightSideControls(isStatusDrawerOpen)
+    val showSpaceZoomStack = HudTokens.shouldShowSpaceZoomStack(isStatusDrawerOpen, state.showSpaceDestPanel)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(VoidSlate)) {
         val (usableWidthDp, usableHeightDp) = HudTokens.usableWindowDp(
@@ -282,6 +277,8 @@ fun GameHudScreen(
                     showEventLog = state.showEventLog,
                     showRightPanel = showRightSideControls,
                     topBarClearance = topBarClearance,
+                    usableHeightDp = usableHeightDp,
+                    hasSelection = hasUnitOrShipSelection,
                     onToggleInfoCard = onToggleObjectiveCard,
                     onToggleDestPanel = onToggleSpaceDestPanel,
                     onCloseDestPanel = onCloseSpaceDestPanel,
@@ -410,7 +407,7 @@ fun GameHudScreen(
                             .testTag("hud_objective_toggle"),
                     )
 
-                    AnimatedVisibility(visible = state.showObjectiveCard) {
+                    if (state.showObjectiveCard) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Surface(
                                 color = HudScrimStrong,
@@ -538,7 +535,7 @@ fun GameHudScreen(
                         .testTag("hud_minimap_toggle"),
                 )
 
-                AnimatedVisibility(visible = state.showMinimap) {
+                if (state.showMinimap) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TacticalMinimap(
                             snapshot = snap,
@@ -588,29 +585,36 @@ fun GameHudScreen(
                 }
             }
             }
-        } else if (showRightSideControls) {
-            // Space Zoom In / Zoom Out / Reset stack (hidden while Status drawer open)
-            Column(
+        } else if (showSpaceZoomStack) {
+            // Space zoom strip hides when Status drawer OR destination panel is open;
+            // sits cleanly below the collapsed planet bar so it never overlaps panels or dock.
+            Row(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
+                    .align(Alignment.TopEnd)
                     .zIndex(HudTokens.Z_CORNER_OVERLAYS)
-                    .displayCutoutPadding()
-                    .padding(end = 8.dp, top = 48.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(
+                        top = HudTokens.spaceZoomClearanceTopDp(topBarClearance.value).dp,
+                        end = 8.dp,
+                    )
                     .background(HudScrim, MaterialTheme.shapes.small)
                     .border(1.dp, MetalBorder, MaterialTheme.shapes.small)
-                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .testTag("space_zoom_stack"),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onZoomIn, modifier = Modifier.testTag("cmd_zoom_in")) {
-                    Icon(Icons.Filled.Add, contentDescription = "Zoom In Space", tint = MaterialTheme.colorScheme.onSurface)
+                IconButton(onClick = onZoomOut, modifier = Modifier.testTag("cmd_zoom_out")) {
+                    Icon(Icons.Filled.Remove, contentDescription = "Zoom Out Space", tint = MaterialTheme.colorScheme.onSurface)
                 }
                 Text(
                     text = "${String.format("%.2f", state.spaceZoom)}x",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = UnscOliveBright,
+                    maxLines = 1,
+                    softWrap = false,
                 )
-                IconButton(onClick = onZoomOut, modifier = Modifier.testTag("cmd_zoom_out")) {
-                    Icon(Icons.Filled.Remove, contentDescription = "Zoom Out Space", tint = MaterialTheme.colorScheme.onSurface)
+                IconButton(onClick = onZoomIn, modifier = Modifier.testTag("cmd_zoom_in")) {
+                    Icon(Icons.Filled.Add, contentDescription = "Zoom In Space", tint = MaterialTheme.colorScheme.onSurface)
                 }
                 IconButton(onClick = onResetZoom, modifier = Modifier.testTag("cmd_reset_zoom_side")) {
                     Icon(Icons.Outlined.CenterFocusWeak, contentDescription = stringResource(R.string.cd_reset_zoom), tint = UnscOliveBright)
@@ -670,12 +674,9 @@ fun GameHudScreen(
                     )
                 }
 
-                // Collapsible Build Drawer (Planet only)
-                if (!inSpace) {
-                    AnimatedVisibility(
-                        visible = state.showBuildMenu,
-                        modifier = Modifier.displayCutoutPadding().padding(horizontal = 8.dp),
-                    ) {
+                // Collapsible Build Drawer (Planet only, instant unmount)
+                if (!inSpace && state.showBuildMenu) {
+                    Box(modifier = Modifier.displayCutoutPadding().padding(horizontal = 8.dp)) {
                         BuildMenuStrip(
                             supply = snap.supply,
                             credits = snap.credits,
@@ -686,8 +687,9 @@ fun GameHudScreen(
                     }
                 }
 
-                // CONTEXTUAL COMMAND STRIP: Visible ONLY when units or ships are selected! (BUG 43 + BUG 19)
-                AnimatedVisibility(visible = hasUnitOrShipSelection && !state.showBuildMenu) {
+                // CONTEXTUAL COMMAND STRIP: Keyed on inSpace with instant unmount (zero Ground/Space ghost frames)
+                key(inSpace) {
+                if (hasUnitOrShipSelection && !state.showBuildMenu) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -791,6 +793,7 @@ fun GameHudScreen(
                         DockActionChip(label = "+G2", icon = Icons.Filled.Filter2, selected = false, onClick = { onAssignGroup(2) }, testTag = "cmd_assign_g2")
                         DockActionChip(label = "Clear", icon = Icons.Filled.Close, selected = false, onClick = onClearSelection, testTag = "cmd_clear_selection")
                     }
+                }
                 }
 
                 // Slim Single-Row Primary Dock (Planet & Space share identical 48dp labeled icon rhythm — BUG 19!)
